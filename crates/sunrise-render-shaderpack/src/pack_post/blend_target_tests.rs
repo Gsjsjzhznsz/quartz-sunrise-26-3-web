@@ -78,6 +78,7 @@ pub(super) fn draw(
         images: &[],
         left_out: &[],
         buffers: &buffers,
+        empty_layout: None,
         indices: None,
         gpu: Gpu::of(&adapter, device.features()),
         storable: 0,

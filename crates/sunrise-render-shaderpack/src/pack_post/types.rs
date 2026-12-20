@@ -452,6 +452,8 @@ pub struct Pass {
     pub images: Vec<(u32, Image)>,
     /// Binds the pack's storage buffers in set 4.
     pub buffers: bool,
+    /// Bitmask of interior bind group slots filled with an empty layout for WebGPU/Safari.
+    pub empty_groups: u8,
     /// Buffers both sampled and bound as images: sampled from a copy taken first, as wgpu binds
     /// a texture one way per pass.
     pub copies: u16,

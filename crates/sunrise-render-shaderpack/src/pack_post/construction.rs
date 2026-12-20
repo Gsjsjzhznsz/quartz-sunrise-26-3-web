@@ -582,6 +582,8 @@ pub struct Resources<'a> {
     /// The images this device can't make.
     pub left_out: &'a [sunrise_shaders::CustomImage],
     pub buffers: &'a pack_images::Buffers,
+    /// Shared empty bind group layout to fill sparse interior slots on WebGPU/Safari.
+    pub empty_layout: Option<&'a wgpu::BindGroupLayout>,
     /// Set 5 of a program with a geometry stage: the draw's indices.
     pub indices: Option<&'a wgpu::BindGroupLayout>,
     pub gpu: Gpu,
@@ -1505,6 +1507,20 @@ pub fn build_pass(
             sets.push(Some(&stage.globals_layout));
             sets.extend(stage.set1_layout.as_ref().map(Some));
         }
+        while matches!(sets.last(), Some(None)) {
+            sets.pop();
+        }
+        let mut empty_groups = 0u8;
+        if let Some(empty) = pack.empty_layout {
+            for (i, slot) in sets.iter_mut().enumerate() {
+                if slot.is_none() {
+                    *slot = Some(empty);
+                    if i < 8 {
+                        empty_groups |= 1 << i;
+                    }
+                }
+            }
+        }
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(&p.name),
             bind_group_layouts: &sets,
@@ -1618,9 +1634,10 @@ pub fn build_pass(
             sky_parts,
             water_mask,
             polygon_offset,
+            empty_groups,
         )
     });
-    let (layout, pipeline, sky_parts, water_mask, polygon_offset) = match created {
+    let (layout, pipeline, sky_parts, water_mask, polygon_offset, empty_groups) = match created {
         Ok(created) => created,
         Err(e) => {
             notes.push(format!("{}: skipped: {e}", p.name));
@@ -1706,6 +1723,7 @@ pub fn build_pass(
             & reads,
         reads: reads | image_buffers(&images),
         buffers: !interface.buffers.is_empty(),
+        empty_groups,
         images,
         compute: Vec::new(),
         sink,
@@ -1762,6 +1780,7 @@ fn no_draw(device: &wgpu::Device, name: String, group: Group, flip: u16, storage
         copies: 0,
         reads: 0,
         buffers: false,
+        empty_groups: 0,
         images: Vec::new(),
         compute: Vec::new(),
         sink: false,
@@ -1823,15 +1842,30 @@ pub fn build_compute(
             label: Some(&name),
             entries: &entries,
         });
+        let mut sets = vec![
+            Some(&layout),
+            None,
+            None,
+            None,
+            (!interface.buffers.is_empty()).then_some(&pack.buffers.layout),
+        ];
+        while matches!(sets.last(), Some(None)) {
+            sets.pop();
+        }
+        let mut empty_groups = 0u8;
+        if let Some(empty) = pack.empty_layout {
+            for (i, slot) in sets.iter_mut().enumerate() {
+                if slot.is_none() {
+                    *slot = Some(empty);
+                    if i < 8 {
+                        empty_groups |= 1 << i;
+                    }
+                }
+            }
+        }
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(&name),
-            bind_group_layouts: &[
-                Some(&layout),
-                None,
-                None,
-                None,
-                (!interface.buffers.is_empty()).then_some(&pack.buffers.layout),
-            ],
+            bind_group_layouts: &sets,
             ..Default::default()
         });
         let mut module = c.module;
@@ -1843,9 +1877,9 @@ pub fn build_compute(
             layout: pipeline_layout,
             module,
         };
-        (layout, pack.compute_pipeline(device, job))
+        (layout, pack.compute_pipeline(device, job), empty_groups)
     });
-    let (layout, pipeline) = match created {
+    let (layout, pipeline, empty_groups) = match created {
         Ok(created) => created,
         Err(e) => {
             notes.push(format!("{name}: skipped: {e}"));
@@ -1927,6 +1961,7 @@ pub fn build_compute(
         dynamic_groups: HashMap::new(),
         block_atlas_groups: HashMap::new(),
         buffers: !interface.buffers.is_empty(),
+        empty_groups,
         images,
         compute: Vec::new(),
         sink: false,
@@ -2116,6 +2151,7 @@ pub struct PackPost {
     pub stand_ins: Vec<pack_images::StandIn>,
     pub dump: Option<pack_images::Dump>,
     pub buffers: pack_images::Buffers,
+    pub empty_group: wgpu::BindGroup,
     pub textures: Vec<pack_textures::PackTexture>,
     /// The stand-in shadow map and its comparison sampler; cleared on the first frame.
     pub shadow: (wgpu::TextureView, wgpu::Sampler),
@@ -2423,11 +2459,21 @@ impl PackPost {
         });
         let stand_ins = std::cell::RefCell::new(Vec::new());
         let mod_uniform_mismatches = std::cell::RefCell::new(HashSet::new());
+        let empty_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Shader pack empty"),
+            entries: &[],
+        });
+        let empty_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Shader pack empty"),
+            layout: &empty_layout,
+            entries: &[],
+        });
         let pack = Resources {
             textures: &textures,
             images: &images,
             left_out: &left_out,
             buffers: &buffers,
+            empty_layout: Some(&empty_layout),
             indices: indices.as_ref(),
             gpu,
             storable,
@@ -3610,6 +3656,7 @@ impl PackPost {
                 images
             },
             buffers,
+            empty_group,
             indices,
             shadow_culling: post.shadow_culling,
             gpu,
