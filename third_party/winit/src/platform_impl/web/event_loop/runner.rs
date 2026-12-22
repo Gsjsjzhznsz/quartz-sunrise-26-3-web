@@ -596,15 +596,24 @@ impl Shared {
         if self.is_closed() {
             self.exit();
         }
-        match *self.0.runner.borrow_mut() {
-            RunnerEnum::Running(ref mut runner) => {
-                runner.handle_single_event(self, event);
-            },
-            // If an event is being handled without a runner somehow, add it to the event queue so
-            // it will eventually be processed
-            RunnerEnum::Pending => self.0.events.borrow_mut().push_back(event.into()),
-            // If the Runner has been destroyed, there is nothing to do.
-            RunnerEnum::Destroyed => return,
+        {
+            let Ok(mut runner_guard) = self.0.runner.try_borrow_mut() else {
+                // Re-entrant callback while an outer `handle_single_event` still holds
+                // `runner`: queue the event so the outer `handle_event` drains it once
+                // the borrow is released instead of panicking with `RefCell already borrowed`.
+                self.0.events.borrow_mut().push_back(event.into());
+                return;
+            };
+            match *runner_guard {
+                RunnerEnum::Running(ref mut runner) => {
+                    runner.handle_single_event(self, event);
+                },
+                // If an event is being handled without a runner somehow, add it to the event queue so
+                // it will eventually be processed
+                RunnerEnum::Pending => self.0.events.borrow_mut().push_back(event.into()),
+                // If the Runner has been destroyed, there is nothing to do.
+                RunnerEnum::Destroyed => return,
+            }
         }
 
         let is_closed = self.exiting();
