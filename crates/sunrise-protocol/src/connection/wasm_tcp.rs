@@ -41,6 +41,23 @@ unsafe extern "C" {
 
     /// Closes the stream handle and wakes any thread blocked in `sr_tcp_read`.
     fn sr_tcp_close(handle: i32);
+
+    /// Opens a reverse-tunneled LAN listener through the Terracotta WebSocket bridge.
+    /// Returns the assigned port (> 0) on success, or negative error code:
+    ///   -1 = bridge not configured
+    ///   -2 = timed out waiting for bridge
+    ///   -3 = bridge connection / room creation failed
+    fn sr_lan_open(port: u32) -> i32;
+
+    /// Waits up to `timeout_ms` for an incoming guest stream from the Terracotta bridge.
+    /// Returns:
+    ///   > 0 = accepted stream handle (usable with `sr_tcp_read`/`sr_tcp_write`/`sr_tcp_close`)
+    ///     0 = timed out (WouldBlock)
+    ///    -1 = listener closed
+    fn sr_lan_accept(timeout_ms: u32) -> i32;
+
+    /// Closes the active LAN listener and tears down the Terracotta room.
+    fn sr_lan_close();
 }
 
 struct Inner {
@@ -86,6 +103,14 @@ impl WasmTcpStream {
             _ => format!("Connection refused: {host}:{port} (Wisp relay error {handle})"),
         };
         Err(crate::Error::new(msg))
+    }
+
+    pub fn from_handle(handle: i32) -> Self {
+        Self(Arc::new(Inner {
+            handle,
+            read_timeout_ms: AtomicU32::new(0),
+            closed: AtomicBool::new(false),
+        }))
     }
 
     pub fn try_clone(&self) -> Result<Self> {
@@ -150,4 +175,32 @@ impl Write for WasmTcpStream {
     fn flush(&mut self) -> Result<()> {
         Ok(())
     }
+}
+
+pub fn lan_open(port: u16) -> Result<u16> {
+    let rc = unsafe { sr_lan_open(u32::from(port)) };
+    if rc > 0 && rc <= 65535 {
+        return Ok(rc as u16);
+    }
+    let msg = match rc {
+        -1 => "未配置陶瓦联机桥接地址：请先在「陶瓦联机」页面填入桥接 WebSocket 地址",
+        -2 => "连接陶瓦桥接超时，请检查桥接服务是否在线",
+        _ => "陶瓦桥接开房失败，请检查桥接日志与网络连通性",
+    };
+    Err(Error::other(msg))
+}
+
+pub fn lan_accept(timeout_ms: u32) -> Result<Option<WasmTcpStream>> {
+    let rc = unsafe { sr_lan_accept(timeout_ms) };
+    if rc > 0 {
+        return Ok(Some(WasmTcpStream::from_handle(rc)));
+    }
+    if rc == 0 {
+        return Ok(None);
+    }
+    Err(Error::new(ErrorKind::NotConnected, "LAN bridge closed"))
+}
+
+pub fn lan_close() {
+    unsafe { sr_lan_close() };
 }

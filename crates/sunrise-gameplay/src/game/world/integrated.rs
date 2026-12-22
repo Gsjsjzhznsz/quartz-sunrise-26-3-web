@@ -129,6 +129,8 @@ impl Serving {
 }
 pub enum Publish {
     Open(TcpListener, LanSettings),
+    #[cfg(target_arch = "wasm32")]
+    OpenWasm(u16, LanSettings),
     Close,
 }
 
@@ -743,13 +745,26 @@ impl crate::game::ServerGame<'_> {
         if s.flags.published.load(Ordering::Relaxed) != 0 {
             return Err("already published".into());
         }
-        let listener = Lan::bind(None, settings.port).map_err(|e| e.to_string())?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        log::info!("Published LAN server on port {port}");
-        s.flags.published.store(port, Ordering::Relaxed);
-        s.pending = Some(Publish::Open(listener, LanSettings { port, ..settings }));
-        self.apply_publish();
-        Ok(port)
+        #[cfg(target_arch = "wasm32")]
+        {
+            let port = sunrise_protocol::connection::wasm_tcp::lan_open(settings.port)
+                .map_err(|e| e.to_string())?;
+            log::info!("Published LAN server via Terracotta bridge on port {port}");
+            s.flags.published.store(port, Ordering::Relaxed);
+            s.pending = Some(Publish::OpenWasm(port, LanSettings { port, ..settings }));
+            self.apply_publish();
+            return Ok(port);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let listener = Lan::bind(None, settings.port).map_err(|e| e.to_string())?;
+            let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+            log::info!("Published LAN server on port {port}");
+            s.flags.published.store(port, Ordering::Relaxed);
+            s.pending = Some(Publish::Open(listener, LanSettings { port, ..settings }));
+            self.apply_publish();
+            Ok(port)
+        }
     }
     /// `IntegratedServer.unpublishServer`: stop listening and send every
     /// player but the owner away. False when it was not published.
@@ -809,6 +824,17 @@ impl crate::game::ServerGame<'_> {
                 host.settings = settings;
                 host.hub.config.force_game_mode = settings.force_game_mode;
                 // IntegratedServer.setGuestCommandAccess, then updatePermissions.
+                host.hub.allow_commands = allow_commands;
+                host.hub.config.guest_commands = settings.guest_commands;
+                self.resend_commands_filtered();
+            }
+            #[cfg(target_arch = "wasm32")]
+            Publish::OpenWasm(port, settings) => {
+                if let Err(e) = host.hub.lan.listen_wasm(port) {
+                    log::error!("Sunrise: Open to LAN (WASM Terracotta): {e}");
+                }
+                host.settings = settings;
+                host.hub.config.force_game_mode = settings.force_game_mode;
                 host.hub.allow_commands = allow_commands;
                 host.hub.config.guest_commands = settings.guest_commands;
                 self.resend_commands_filtered();

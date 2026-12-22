@@ -1194,6 +1194,18 @@ pub(super) fn serve(
     serve_connection(c, address, shared, Some(counted))
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(super) fn serve_wasm(
+    stream: sunrise_protocol::connection::wasm_tcp::WasmTcpStream,
+    address: std::net::SocketAddr,
+    shared: Arc<Shared>,
+    counted: super::Counted,
+) -> Result<(), String> {
+    let e = |e: sunrise_protocol::Error| e.to_string();
+    let c = Connection::from_wasm_stream(stream).map_err(e)?;
+    serve_connection(c, address, shared, Some(counted))
+}
+
 /// How long one write may wait on a peer that reads nothing: as long as a read may wait.
 const WRITE_TIMEOUT: Duration = READ_TIMEOUT;
 

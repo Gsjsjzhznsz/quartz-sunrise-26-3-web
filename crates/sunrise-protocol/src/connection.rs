@@ -299,6 +299,11 @@ impl Connection {
         configure_stream(&stream)?;
         Self::over(Stream::Tcp(stream))
     }
+    /// A server-side connection accepted from a WASM reverse-tunneled LAN bridge.
+    #[cfg(target_arch = "wasm32")]
+    pub fn from_wasm_stream(stream: wasm_tcp::WasmTcpStream) -> Result<Self> {
+        Self::over(Stream::WasmTcp(stream))
+    }
     /// A connection over one end of an in-memory [`Pipe`].
     pub fn local(pipe: Pipe) -> Self {
         Self::over(Stream::Memory(pipe)).expect("a pipe end clones")

@@ -1,0 +1,12 @@
+{
+  "name": "sunrise-terracotta-bridge",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "WebSocket-to-Terracotta (EasyTier + Scaffolding) reverse tunnel bridge for Quartz Sunrise 26.3 Web",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

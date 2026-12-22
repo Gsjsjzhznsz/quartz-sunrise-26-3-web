@@ -1221,10 +1221,30 @@ impl Lan {
         self.port = port;
         Ok(port)
     }
+    #[cfg(target_arch = "wasm32")]
+    pub fn listen_wasm(&mut self, port: u16) -> io::Result<u16> {
+        if self.listener.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "already listening",
+            ));
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let (accept_shared, accept_stop) = (self.shared.clone(), stop.clone());
+        let thread = std::thread::Builder::new()
+            .name("sunrise-lan-accept".into())
+            .spawn(move || accept_loop_wasm(accept_shared, &accept_stop))?;
+        self.listener = Some(thread);
+        self.listener_stop = stop;
+        self.port = port;
+        Ok(port)
+    }
     /// Stop accepting connections and announcing; connections already in
     /// (the local one included) stay.
     pub fn stop_listening(&mut self) {
         self.listener_stop.store(true, Ordering::Relaxed);
+        #[cfg(target_arch = "wasm32")]
+        sunrise_protocol::connection::wasm_tcp::lan_close();
         if let Some(t) = self.listener.take() {
             let _ = t.join();
         }
@@ -1539,6 +1559,44 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>, stop: &AtomicBool) {
         }
     }
 }
+#[cfg(target_arch = "wasm32")]
+fn accept_loop_wasm(shared: Arc<Shared>, stop: &AtomicBool) {
+    let mut seq: u16 = 1;
+    while !shared.stop.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
+        match sunrise_protocol::connection::wasm_tcp::lan_accept(250) {
+            Ok(Some(stream)) => {
+                let port = 40000u16.wrapping_add(seq);
+                seq = seq.wrapping_add(1).max(1);
+                let addr = SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port));
+                let Some(counted) = shared.count(addr.ip()) else {
+                    stream.shutdown();
+                    shared.turned_away();
+                    continue;
+                };
+                let _ = std::thread::Builder::new()
+                    .stack_size(sunrise_threads::GAME_THREAD_STACK_BYTES)
+                    .name("sunrise-lan-conn".into())
+                    .spawn(move || {
+                        WAITING.set(Some(counted.2));
+                        let shared = counted.0.clone();
+                        if let Err(e) = conn::serve_wasm(stream, addr, shared, counted)
+                            && std::env::var_os("SUNRISE_NET_DEBUG").is_some()
+                        {
+                            log::warn!("[lan-wasm] {addr}: {e}");
+                        }
+                    });
+            }
+            Ok(None) => {}
+            Err(_) => {
+                if shared.stop.load(Ordering::Relaxed) || stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+}
+
 fn handle(stream: TcpStream, addr: SocketAddr, counted: Counted) {
     let _ = stream.set_nonblocking(false);
     let shared = counted.0.clone();
