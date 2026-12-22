@@ -14,7 +14,7 @@ import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_
 import { wasmModManager } from './sr-wasm-mods.js?v=330a82ffb3aae21e';
 import { createNetSab } from './sr-net-ipc.js?v=b221eba01619c07c';
 import { CrashGuardian } from './crash-guardian.js?v=90f477077a9bf2d1';
-import * as glue from './out/sunrise_client.js?v=cd0e80e371247ed8';
+import * as glue from './out/sunrise_client.js?v=13a097ee3e4389f8';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
 
@@ -616,9 +616,9 @@ function createSharedMemory(modMinPages = 8193, modMaxPages = 65536) {
     rawTargets.push([initMb, prefMb]);
   }
   if (IS_TOUCH || isSafari || (devMemGb > 0 && devMemGb <= 4)) {
-    rawTargets.push([512, 2048], [512, 1536], [512, 1024], [512, 768]);
+    rawTargets.push([256, 2048], [256, 1536], [256, 1024], [256, 768], [256, 512]);
   } else {
-    rawTargets.push([1024, 4096], [768, 3072], [512, 2048], [512, 1536], [512, 1024]);
+    rawTargets.push([1024, 4096], [768, 3072], [512, 2048], [256, 1536], [256, 1024]);
   }
 
   const seen = new Set();
@@ -846,15 +846,144 @@ function seedStr(g, s) {
 // boot 内容版本戳（= fetchBootTar URL 的 ?v=6eee34e7134a1ef0）。boot 更新（字形页/资产/清单变更）时它变化。
 const BOOT_STAMP = '30795bf33db00bcf';
 
+const ASSET_CACHE_NAME = 'horizon-assets-v1';
+
+function isLowMemDevice() {
+  const isSafari = /Safari/i.test(navigator.userAgent) && !/Chrome|Chromium|Edg|CriOS|FxiOS/i.test(navigator.userAgent);
+  const devMemGb = Number(navigator.deviceMemory) || 0;
+  let pref = 'auto';
+  try { pref = localStorage.getItem('sr_wasm_mem_mode') || 'auto'; } catch {}
+  const prefMb = Number(pref);
+  return IS_TOUCH || isSafari || (devMemGb > 0 && devMemGb <= 4) || (Number.isFinite(prefMb) && prefMb > 0 && prefMb <= 1024);
+}
+
+// 持久化缓存 + 国内 CDN 镜像自动回退 + 实时进度流
+async function fetchAssetFast(relPath, versionStamp, { cdnUrls = [], label = '资源', onProgress = null } = {}) {
+  const localUrl = new URL(`${relPath}?v=${versionStamp}`, import.meta.url).href;
+  const isRemoteHost = location.hostname.endsWith('github.io');
+
+  // 1) 优先命中 Cache API（按 ?v= 内容哈希精确匹配，二次打开 0 字节秒开）
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(ASSET_CACHE_NAME);
+      const hit = await cache.match(localUrl);
+      if (hit && hit.ok) {
+        logLine(`[壳] ${label}命中本地缓存（0 B 网络下载）\n`);
+        return { resp: hit, source: 'cache', localUrl };
+      }
+    } catch { /* 隐私模式等忽略 */ }
+  }
+
+  // 2) 线上环境优先尝试国内可达 CDN 镜像（超时或超限自动无缝回退 GitHub Pages 直连）
+  let resp = null;
+  let source = 'origin';
+  const tryFetch = async (url, timeoutMs, opts = {}) => {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), timeoutMs);
+    try {
+      const r = await fetch(url, { ...opts, signal: ac.signal });
+      clearTimeout(timer);
+      return r;
+    } catch (e) {
+      clearTimeout(timer);
+      throw e;
+    }
+  };
+
+  if (isRemoteHost && cdnUrls.length > 0) {
+    for (const cdnUrl of cdnUrls) {
+      try {
+        const r = await tryFetch(cdnUrl, 7000, { mode: 'cors', cache: 'force-cache' });
+        const cl = Number(r.headers.get('content-length') || 0);
+        if (r.ok && (cl === 0 || cl > 1024)) {
+          resp = r;
+          source = 'cdn';
+          logLine(`[壳] ${label}已接入 CDN 镜像加速\n`);
+          break;
+        }
+      } catch { /* 回退下一源 */ }
+    }
+  }
+
+  if (!resp) {
+    resp = await fetch(localUrl, { cache: 'force-cache' });
+    source = 'origin';
+  }
+  if (!resp.ok) return { resp, source, localUrl };
+
+  // 异步写入持久化缓存并清理同路径旧版本，不阻塞主启动流
+  if (typeof caches !== 'undefined') {
+    try {
+      const cloneForCache = resp.clone();
+      const targetPath = new URL(localUrl).pathname;
+      caches.open(ASSET_CACHE_NAME).then(async (cache) => {
+        await cache.put(localUrl, cloneForCache);
+        for (const req of await cache.keys()) {
+          const u = new URL(req.url);
+          if (u.pathname === targetPath && u.href !== localUrl) {
+            await cache.delete(req);
+          }
+        }
+      }).catch(() => {});
+    } catch { /* 忽略配额限制 */ }
+  }
+
+  // 挂载实时下载进度（不增加内存拷贝）
+  if (resp.body && typeof onProgress === 'function') {
+    const total = Number(resp.headers.get('content-length') || 0);
+    const t0 = performance.now();
+    let loaded = 0;
+    let lastTick = 0;
+    const meter = new TransformStream({
+      transform(chunk, controller) {
+        loaded += chunk.byteLength;
+        const now = performance.now();
+        if (now - lastTick >= 180 || (total > 0 && loaded >= total)) {
+          lastTick = now;
+          const dt = Math.max(0.05, (now - t0) / 1000);
+          onProgress({ loaded, total, mbps: (loaded / 1048576) / dt, source });
+        }
+        controller.enqueue(chunk);
+      },
+    });
+    const tracked = new Response(resp.body.pipeThrough(meter), {
+      status: resp.status,
+      statusText: resp.statusText,
+      headers: resp.headers,
+    });
+    return { resp: tracked, source, localUrl };
+  }
+
+  return { resp, source, localUrl };
+}
+
 async function fetchBootTar() {
   try {
-    const res = await fetch('./boot.tar.gz?v=' + BOOT_STAMP, { cache: 'no-cache' });
-    if (!res.ok) return null;
-    const gz = new Uint8Array(await res.arrayBuffer());
-    setProgress(30, `资源已下载（${(gz.length / 1048576).toFixed(1)} MB），解压中…`);
+    const cdnUrls = [
+      'https://cdn.jsdelivr.net/gh/Gsjsjzhznsz/quartz-sunrise-26-3-web@gh-pages/boot.tar.gz',
+      'https://fastly.jsdelivr.net/gh/Gsjsjzhznsz/quartz-sunrise-26-3-web@gh-pages/boot.tar.gz',
+    ];
+    const { resp, source } = await fetchAssetFast('./boot.tar.gz', BOOT_STAMP, {
+      cdnUrls,
+      label: '基础资源包',
+      onProgress: ({ loaded, total, mbps, source: src }) => {
+        const tag = src === 'cdn' ? 'CDN' : '直连';
+        const mb = (loaded / 1048576).toFixed(1);
+        const tot = total > 0 ? `/${(total / 1048576).toFixed(1)}` : '';
+        const pct = total > 0 ? Math.min(44, 24 + Math.round((loaded / total) * 20)) : 30;
+        setProgress(pct, `下载基础资源（${tag} ${mb}${tot} MB · ${mbps.toFixed(1)} MB/s）…`);
+      },
+    });
+    if (!resp || !resp.ok) return null;
+    if (source === 'cache') setProgress(34, '基础资源已从本地缓存读取，解压中…');
+    // 流式解压：不再先缓存整份 20MB 压缩包再 Blob 拷贝，降低峰值内存
+    if (resp.body && typeof DecompressionStream !== 'undefined') {
+      const buf = await new Response(resp.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      return new Uint8Array(buf);
+    }
+    const gz = new Uint8Array(await resp.arrayBuffer());
     const ds = new DecompressionStream('gzip');
-    const stream = new Blob([gz]).stream().pipeThrough(ds);
-    const buf = await new Response(stream).arrayBuffer();
+    const buf = await new Response(new Blob([gz]).stream().pipeThrough(ds)).arrayBuffer();
     return new Uint8Array(buf);
   } catch (e) {
     console.warn('boot.tar.gz 获取失败（可能不存在，继续空 VFS 启动）', e);
@@ -1604,34 +1733,99 @@ async function boot() {
     } else {
       logLine(`[壳] 渲染后端：自动（${navigator.gpu ? 'WebGPU 可用' : 'WebGL2 回退'}）\n`);
     }
-    setProgress(8, '加载 WASM 模块…');
-    // 交付形态为 gzip 压缩（部分托管平台单文件上限 100MB）；本地开发目录可放未压缩
-    // .wasm，两种文件按魔数自适应（\0asm=wasm / 1f 8b=gzip），无需区分环境。
-    // ?v=6eee34e7134a1ef0 为文件内容哈希，供 sw.js 按内容缓存。
-    async function gunzipBuf(buf) {
-      if (typeof DecompressionStream === 'undefined') {
-        throw new Error('当前浏览器不支持 DecompressionStream，无法解压 WASM 模块，请使用较新的 Chrome / Firefox / Safari');
-      }
-      return await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-    }
-    const gzUrl = new URL(`./out/sunrise_client_bg.wasm.gz?v=23c5c44747e90475`, import.meta.url).href;
-    let wasmResp = await fetch(gzUrl);
-    if (!wasmResp.ok) {
-      console.log('[壳] 无 .wasm.gz（HTTP ' + wasmResp.status + '），回退未压缩 .wasm（本地开发模式）');
+    const LOW_MEM = isLowMemDevice();
+    if (LOW_MEM) logLine('[壳] 小内存优化档位已启用（流式编译 + 精简线程栈池 + 降低图集显存预算）\n');
+    // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
+    const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
+    setProgress(8, '加载 WASM 引擎…');
+    const WASM_GZ_HASH = '6821892c970e19a9';
+    const WASM_CDN_URLS = []; // 体积降到 20MB 以下后自动启用 jsDelivr 不可变 tag 镜像
+    let wasmFetch = await fetchAssetFast('./out/sunrise_client_bg.wasm.gz', WASM_GZ_HASH, {
+      cdnUrls: WASM_CDN_URLS,
+      label: 'WASM 引擎',
+      onProgress: ({ loaded, total, mbps, source }) => {
+        const tag = source === 'cdn' ? 'CDN' : '直连';
+        const mb = (loaded / 1048576).toFixed(1);
+        const tot = total > 0 ? `/${(total / 1048576).toFixed(1)}` : '';
+        const pct = total > 0 ? Math.min(15, 8 + Math.round((loaded / total) * 7)) : 10;
+        setProgress(pct, `下载引擎（${tag} ${mb}${tot} MB · ${mbps.toFixed(1)} MB/s）…`);
+      },
+    });
+    let wasmResp = wasmFetch.resp;
+    let isCompressedGz = true;
+    if (!wasmResp || !wasmResp.ok) {
+      console.log('[壳] 无 .wasm.gz（HTTP ' + (wasmResp ? wasmResp.status : 0) + '），回退未压缩 .wasm（本地开发模式）');
       wasmResp = await fetch(new URL(`./out/sunrise_client_bg.wasm?v=1607c5b918b74236`, import.meta.url).href);
+      isCompressedGz = false;
     }
     if (!wasmResp.ok) throw new Error(`WASM 获取失败：HTTP ${wasmResp.status}`);
-    let raw = new Uint8Array(await wasmResp.arrayBuffer());
-    const isWasmMagic = raw.byteLength >= 4 && raw[0] === 0x00 && raw[1] === 0x61 && raw[2] === 0x73 && raw[3] === 0x6d;
-    let bytes = isWasmMagic ? raw : new Uint8Array(await gunzipBuf(raw));
-    raw = null; // 解压完成后立刻释放原始压缩包，降低编译期内存峰值
+    if (wasmFetch.source === 'cache') setProgress(12, '引擎已从本地缓存读取，流式编译中…');
+
+    // 流式解压 + WebAssembly.compileStreaming：边解压边编译，避免在 JS 堆同时滞留
+    // 压缩包 + 整份 130MB 解压字节码，仅截取头部 256KB 读取内存页上下限声明。
+    let module = null;
+    let totalBytes = 0;
+    let limits = null;
+    const canStreamCompile = !!(wasmResp.body && typeof WebAssembly.compileStreaming === 'function' && (!isCompressedGz || typeof DecompressionStream !== 'undefined'));
+    if (canStreamCompile) {
+      try {
+        const HEADER_CAP = 262144;
+        const headerChunks = [];
+        let headerLen = 0;
+        const rawStream = isCompressedGz
+          ? wasmResp.body.pipeThrough(new DecompressionStream('gzip'))
+          : wasmResp.body;
+        const sniff = new TransformStream({
+          transform(chunk, controller) {
+            totalBytes += chunk.byteLength;
+            if (headerLen < HEADER_CAP) {
+              const need = Math.min(chunk.byteLength, HEADER_CAP - headerLen);
+              headerChunks.push(need === chunk.byteLength ? chunk.slice() : chunk.slice(0, need));
+              headerLen += need;
+            }
+            controller.enqueue(chunk);
+          },
+        });
+        const wasmStreamResp = new Response(rawStream.pipeThrough(sniff), {
+          headers: { 'Content-Type': 'application/wasm' },
+        });
+        module = await WebAssembly.compileStreaming(wasmStreamResp);
+        const hdr = new Uint8Array(headerLen);
+        let pos = 0;
+        for (const c of headerChunks) { hdr.set(c, pos); pos += c.byteLength; }
+        limits = parseWasmMemoryLimits(hdr);
+        logLine(`[壳] WASM 流式编译完成（${(totalBytes / 1048576).toFixed(1)} MB，零整包缓冲）\n`);
+      } catch (streamErr) {
+        console.warn('[壳] compileStreaming 不可用，回退单缓冲编译:', streamErr);
+        module = null;
+        totalBytes = 0;
+        // 流已消费，重新从缓存/网络读取一次用于回退编译
+        const retryFetch = await fetchAssetFast('./out/sunrise_client_bg.wasm.gz', WASM_GZ_HASH, { label: 'WASM 引擎（回退）' });
+        wasmResp = retryFetch.resp;
+      }
+    }
+    if (!module) {
+      if (isCompressedGz && wasmResp.body && typeof DecompressionStream !== 'undefined') {
+        const buf = await new Response(wasmResp.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        let bytes = new Uint8Array(buf);
+        totalBytes = bytes.byteLength;
+        limits = parseWasmMemoryLimits(bytes);
+        module = await WebAssembly.compile(bytes.buffer);
+        bytes = null;
+      } else {
+        let raw = new Uint8Array(await wasmResp.arrayBuffer());
+        const isWasmMagic = raw.byteLength >= 4 && raw[0] === 0x00 && raw[1] === 0x61 && raw[2] === 0x73 && raw[3] === 0x6d;
+        let bytes = isWasmMagic ? raw : new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+        raw = null;
+        totalBytes = bytes.byteLength;
+        limits = parseWasmMemoryLimits(bytes);
+        module = await WebAssembly.compile(bytes.buffer);
+        bytes = null;
+      }
+    }
     if (!memory) {
-      const limits = parseWasmMemoryLimits(bytes);
       memory = createSharedMemory(limits.minPages, limits.maxPages);
     }
-    const module = await WebAssembly.compile(bytes.buffer);
-    const totalBytes = bytes.byteLength;
-    bytes = null; // 编译完成后立刻释放 wasm 字节码缓冲
     setProgress(16, `模块已编译（${(totalBytes / 1048576).toFixed(1)} MB）`);
 
     // 注入 glue 的 imports 合并钩子（保留兼容旧胶水；新胶水由下方手动合并）
@@ -1833,7 +2027,7 @@ async function boot() {
     try { localStorage.setItem('SR_BOOT_V', BOOT_STAMP); } catch { /* 无法记录则每次启动都作废（偏安全） */ }
 
     // 播种 boot.tar.gz（若存在）
-    const tar = await fetchBootTar();
+    const tar = await (prefetchedBootTar || fetchBootTar());
     if (tar) {
       setProgress(48, `解压完成（${(tar.length / 1048576).toFixed(1)} MB），播种 VFS…`);
       const tp = writeScratch(g, tar);
@@ -2678,6 +2872,8 @@ default_enabled = false
         ['SR_STARTUP_SUMMARY', '1'],
         // 崩溃取证：让引擎 panic 打出 wasm 符号回溯（定位 corruption 来源）。
         ['RUST_BACKTRACE', 'full'],  // r19: 完整 backtrace 定位 from_utf16 的真实调用者
+        ['SR_STACK_POOL_COUNT', LOW_MEM ? '8' : '24'],
+        ['SR_TEXTURE_BUDGET_MIB', IS_TOUCH ? '96' : (LOW_MEM ? '128' : '256')],
         ['HOME', '/home/player'],
         ['LANG', (globalThis.SRI18n && typeof globalThis.SRI18n.getPosixLang === 'function') ? globalThis.SRI18n.getPosixLang() : 'zh_CN.UTF-8'],
         ['TZ', Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai'],
@@ -2693,7 +2889,7 @@ default_enabled = false
       // 触屏设备把渲染距离压到 4（默认 12）：世界内存随距离平方涨，手机
       // 浏览器难以为 512MB 共享堆扩容（grow 直接 RangeError），压缩半径
       // 让启动全程留在初始堆内。桌面保持默认 12。
-      const argv = IS_TOUCH ? ['/sunrise-client', '--radius', '4'] : ['/sunrise-client'];
+      const argv = IS_TOUCH ? ['/sunrise-client', '--radius', '4'] : (LOW_MEM ? ['/sunrise-client', '--radius', '6'] : ['/sunrise-client']);
       // SR_R18: URL 注入引擎参数（探针/深链）。引擎解析器对未知参数直接报错，
       // 所以白名单过滤：?srargs=--world%20Probe%20--seed%201234&radius=6 不再需要
       // 盲点画布进世界生成，也允许把「继续上次的存档」做成链接。
