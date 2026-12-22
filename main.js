@@ -14,7 +14,7 @@ import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_
 import { wasmModManager } from './sr-wasm-mods.js?v=330a82ffb3aae21e';
 import { createNetSab } from './sr-net-ipc.js?v=b221eba01619c07c';
 import { CrashGuardian } from './crash-guardian.js?v=90f477077a9bf2d1';
-import * as glue from './out/sunrise_client.js?v=13a097ee3e4389f8';
+import * as glue from './out/sunrise_client.js?v=e62abf2a463dc147';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
 
@@ -1738,7 +1738,7 @@ async function boot() {
     // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
-    const WASM_GZ_HASH = '6821892c970e19a9';
+    const WASM_GZ_HASH = '98215b280c88b9c1';
     const WASM_CDN_URLS = []; // 体积降到 20MB 以下后自动启用 jsDelivr 不可变 tag 镜像
     let wasmFetch = await fetchAssetFast('./out/sunrise_client_bg.wasm.gz', WASM_GZ_HASH, {
       cdnUrls: WASM_CDN_URLS,
