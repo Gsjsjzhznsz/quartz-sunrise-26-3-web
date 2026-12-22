@@ -224,12 +224,29 @@ pub const SPRITE_SIZE: u32 = 16;
 pub const DEFAULT_TEXTURE_BUDGET: u64 = 256 << 20;
 /// The budget in bytes the next resource load keeps to (`set_texture_budget`).
 static TEXTURE_BUDGET: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(DEFAULT_TEXTURE_BUDGET);
+    std::sync::atomic::AtomicU64::new(0);
+
+fn default_texture_budget() -> u64 {
+    if let Ok(raw) = std::env::var("SR_TEXTURE_BUDGET_MIB") {
+        if let Ok(mib) = raw.trim().parse::<u64>() {
+            if mib > 0 {
+                return mib.clamp(32, 512) << 20;
+            }
+        }
+    }
+    DEFAULT_TEXTURE_BUDGET
+}
+
+fn current_texture_budget() -> u64 {
+    let b = TEXTURE_BUDGET.load(std::sync::atomic::Ordering::Relaxed);
+    if b == 0 { default_texture_budget() } else { b }
+}
+
 /// The block textures' budget from the `textureBudgetMiB` setting (0 for the default), for
 /// resources loaded from now on.
 pub fn set_texture_budget(mib: u32) {
     let bytes = match mib {
-        0 => DEFAULT_TEXTURE_BUDGET,
+        0 => default_texture_budget(),
         mib => u64::from(mib) << 20,
     };
     TEXTURE_BUDGET.store(bytes, std::sync::atomic::Ordering::Relaxed);
@@ -253,7 +270,7 @@ fn map_bytes(texture_budget: u64) -> u64 {
 }
 /// [`map_bytes`] for the budget the next resource load keeps to.
 fn max_map_bytes() -> u64 {
-    map_bytes(TEXTURE_BUDGET.load(std::sync::atomic::Ordering::Relaxed))
+    map_bytes(current_texture_budget())
 }
 /// Fewer layers than any game has (vanilla's are about 1300): what a map is kept at while
 /// loading assumes at least these many share the array.
@@ -377,7 +394,7 @@ impl Sprites {
         let layers = self.native.len().max(1) as u64;
         let largest = self.native.iter().map(|n| n.0).max().unwrap_or(SPRITE_SIZE);
         self.minimum_size = self.native.iter().map(|n| n.0).min().unwrap_or(SPRITE_SIZE);
-        let budget = TEXTURE_BUDGET.load(std::sync::atomic::Ordering::Relaxed);
+        let budget = current_texture_budget();
         let size = side_within(largest, layers, budget);
         log::info!(
             "Sunrise: block sprites: {layers} layers at {size} px (largest {largest} px, budget {} MiB)",

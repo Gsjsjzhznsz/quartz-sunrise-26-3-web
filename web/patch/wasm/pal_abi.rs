@@ -251,18 +251,37 @@ static RESERVED_FREE_HEAD: crate::sync::atomic::AtomicU64 =
 
 /// Reserve and slice the arena. Called from `init` (main thread, no Workers
 /// yet); allocation failures degrade gracefully (spawn falls back to dlmalloc).
+fn desired_stack_pool_count() -> usize {
+    if let Some(v) = getenv(crate::ffi::OsStr::new("SR_STACK_POOL_COUNT")) {
+        if let Ok(n) = v.to_string_lossy().trim().parse::<usize>() {
+            return n.clamp(4, RESERVED_STACK_COUNT);
+        }
+    }
+    RESERVED_STACK_COUNT
+}
+
 fn reserve_stack_arena() {
     if RESERVED_ARENA_BASE.load(Ordering::Acquire) != 0 {
         return;
     }
-    let layout = crate::alloc::Layout::from_size_align(RESERVED_ARENA_BYTES, 16).unwrap();
-    let base = unsafe { crate::alloc::alloc(layout) } as usize;
+    let mut count = desired_stack_pool_count();
+    let mut base = 0usize;
+    let mut arena_bytes = 0usize;
+    loop {
+        arena_bytes = RESERVED_STACK_BLOCK * count;
+        let layout = crate::alloc::Layout::from_size_align(arena_bytes, 16).unwrap();
+        base = unsafe { crate::alloc::alloc(layout) } as usize;
+        if base != 0 || count <= 4 {
+            break;
+        }
+        count = (count / 2).max(4);
+    }
     if base == 0 {
         spawn_trace("[wasm-std] stack arena reserve FAILED (dlmalloc fallback stays)\n");
         return;
     }
     let mut head: u64 = 0;
-    for i in (0..RESERVED_STACK_COUNT).rev() {
+    for i in (0..count).rev() {
         let block = base + i * RESERVED_STACK_BLOCK;
         // push (packed version+addr); arena is untouched fresh memory, safe
         unsafe { (block as *mut u64).write_volatile(head) };
@@ -270,8 +289,15 @@ fn reserve_stack_arena() {
     }
     RESERVED_FREE_HEAD.store(head, Ordering::Release);
     RESERVED_ARENA_BASE.store(base, Ordering::Release);
-    RESERVED_ARENA_END.store(base + RESERVED_ARENA_BYTES, Ordering::Release);
-    spawn_trace("[wasm-std] stack arena reserved (24 x 8MiB)\n");
+    RESERVED_ARENA_END.store(base + arena_bytes, Ordering::Release);
+    let _ = RESERVED_ARENA_BYTES;
+    if count == RESERVED_STACK_COUNT {
+        spawn_trace("[wasm-std] stack arena reserved (24 x 8MiB)\n");
+    } else if count <= 8 {
+        spawn_trace("[wasm-std] stack arena reserved (low-mem <=8 x 8MiB)\n");
+    } else {
+        spawn_trace("[wasm-std] stack arena reserved (adaptive x 8MiB)\n");
+    }
 }
 
 fn pop_reserved_block(min_size: usize) -> *mut u8 {

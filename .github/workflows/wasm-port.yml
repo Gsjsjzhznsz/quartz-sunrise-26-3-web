@@ -31,8 +31,11 @@ jobs:
       CARGO_PROFILE_DEV_PANIC: 'abort'
       CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: 'false'
       CARGO_PROFILE_DEV_OVERFLOW_CHECKS: 'false'
-      RUSTFLAGS: '--cfg getrandom_backend="wasm_js" -C target-feature=+atomics,+bulk-memory,+mutable-globals,+simd128 -C link-arg=--shared-memory -C link-arg=--import-memory -C link-arg=--max-memory=4294967296 -C link-arg=--initial-memory=536870912 -C link-arg=-zstack-size=8388608 -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base -C link-arg=--export=__stack_pointer -C link-arg=--export=sr_thread_entry -C link-arg=--export=sr_tls_alloc -C link-arg=--export=sr_stack_base -C link-arg=--export=sr_stack_size -C link-arg=--export=sr_thread_stack -C link-arg=--export=sr_alloc_snapshot -C link-arg=--export=sr_tel_table -C link-arg=--export=sr_op_table -C link-arg=--export=sr_canary_ring -C link-arg=--export=sr_lock_log -C link-arg=--export=sr_seed_alloc -C link-arg=--export=sr_seed_free -C link-arg=--export=sr_vfs_seed_file -C link-arg=--export=sr_vfs_seed_dir -C link-arg=--export=sr_vfs_seed_sealed -C link-arg=--export=sr_vfs_dump -C link-arg=--export=sr_env_seed -C link-arg=--export=sr_args_seed -C link-arg=--export=sr_env_cwd -C link-arg=--export=sr_wasm_horizon_host -C link-arg=--export=sr_wasm_horizon_host_reply'
-      CARGO_PROFILE_RELEASE_LTO: 'off'
+      RUSTFLAGS: '--cfg getrandom_backend="wasm_js" -C target-feature=+atomics,+bulk-memory,+mutable-globals,+simd128 -C link-arg=--shared-memory -C link-arg=--import-memory -C link-arg=--max-memory=4294967296 -C link-arg=--initial-memory=268435456 -C link-arg=-zstack-size=8388608 -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base -C link-arg=--export=__stack_pointer -C link-arg=--export=sr_thread_entry -C link-arg=--export=sr_tls_alloc -C link-arg=--export=sr_stack_base -C link-arg=--export=sr_stack_size -C link-arg=--export=sr_thread_stack -C link-arg=--export=sr_alloc_snapshot -C link-arg=--export=sr_tel_table -C link-arg=--export=sr_op_table -C link-arg=--export=sr_canary_ring -C link-arg=--export=sr_lock_log -C link-arg=--export=sr_seed_alloc -C link-arg=--export=sr_seed_free -C link-arg=--export=sr_vfs_seed_file -C link-arg=--export=sr_vfs_seed_dir -C link-arg=--export=sr_vfs_seed_sealed -C link-arg=--export=sr_vfs_dump -C link-arg=--export=sr_env_seed -C link-arg=--export=sr_args_seed -C link-arg=--export=sr_env_cwd -C link-arg=--export=sr_wasm_horizon_host -C link-arg=--export=sr_wasm_horizon_host_reply'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: 's'
+      CARGO_PROFILE_RELEASE_LTO: 'thin'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+      CARGO_PROFILE_RELEASE_STRIP: 'symbols'
       CARGO_PROFILE_RELEASE_PANIC: 'abort'
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +47,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: wasm-port-${{ hashFiles('Cargo.lock') }}-r2
+          key: wasm-port-${{ hashFiles('Cargo.lock') }}-r3
 
       - name: Install nightly-2026-10-14 with rust-src + wasm32
         run: |
