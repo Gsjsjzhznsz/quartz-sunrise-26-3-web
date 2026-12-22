@@ -460,13 +460,22 @@ function bindMicrosoftForms() {
       const cid = (clientIdInput?.value || '').trim() || DEFAULT_MSA_CLIENT_ID;
       startBtn.disabled = true;
       if (statusEl) statusEl.textContent = '正在向 Microsoft 请求登录设备码…';
+      // 默认 00000000402b5328 为 Live Connect 客户端，必须走 login.live.com（RpsTicket 用 t=）；
+      // 若用户填入自定义 Azure AD UUID Client ID，则走 login.microsoftonline.com（RpsTicket 用 d=）。
+      const isAzureUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cid);
+      const deviceCodeUrl = isAzureUuid
+        ? 'https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode'
+        : 'https://login.live.com/oauth20_connect.srf';
+      const tokenUrl = isAzureUuid
+        ? 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token'
+        : 'https://login.live.com/oauth20_token.srf';
       try {
-        const body = new URLSearchParams({
-          client_id: cid,
-          scope: 'XboxLive.signin offline_access',
-        }).toString();
+        const params = isAzureUuid
+          ? { client_id: cid, scope: 'XboxLive.signin offline_access' }
+          : { client_id: cid, scope: 'service::user.auth.xboxlive.com::MBI_SSL', response_type: 'device_code' };
+        const body = new URLSearchParams(params).toString();
         const r = await smartFetchJson(
-          'https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode',
+          deviceCodeUrl,
           { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body },
           { preferProxy: true },
         );
@@ -496,7 +505,7 @@ function bindMicrosoftForms() {
           }
           try {
             const tr = await smartFetchJson(
-              'https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
+              tokenUrl,
               {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -514,7 +523,7 @@ function bindMicrosoftForms() {
               throw new Error(tr.json?.error_description || tr.json?.error || `Token HTTP ${tr.status}`);
             }
             if (statusEl) statusEl.textContent = '微软授权成功，正在换取 Xbox Live & Minecraft 令牌…';
-            const acc = await exchangeMsaToMinecraft(tr.json.access_token, tr.json.refresh_token);
+            const acc = await exchangeMsaToMinecraft(tr.json.access_token, tr.json.refresh_token, isAzureUuid);
             upsertAccount(acc);
             if (codeBox) codeBox.style.display = 'none';
             if (statusEl) statusEl.textContent = `✓ 正版账号 ${acc.name} 登录成功！`;
@@ -564,15 +573,16 @@ function bindMicrosoftForms() {
   }
 }
 
-async function exchangeMsaToMinecraft(msaAccessToken, msaRefreshToken) {
-  // 1) Xbox Live
+async function exchangeMsaToMinecraft(msaAccessToken, msaRefreshToken, isAzureUuid = false) {
+  // 1) Xbox Live（login.live.com 令牌前缀为 t=，Azure AD v2 令牌前缀为 d=）
+  const rpsPrefix = isAzureUuid ? 'd=' : 't=';
   const xbl = await smartFetchJson(
     'https://user.auth.xboxlive.com/user/authenticate',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
-        Properties: { AuthMethod: 'RPS', SiteName: 'user.auth.xboxlive.com', RpsTicket: `d=${msaAccessToken}` },
+        Properties: { AuthMethod: 'RPS', SiteName: 'user.auth.xboxlive.com', RpsTicket: `${rpsPrefix}${msaAccessToken}` },
         RelyingParty: 'http://auth.xboxlive.com',
         TokenType: 'JWT',
       }),
