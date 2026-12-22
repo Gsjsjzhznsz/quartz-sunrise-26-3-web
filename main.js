@@ -3127,7 +3127,47 @@ default_enabled = false
       // 触屏设备把渲染距离压到 4（默认 12）：世界内存随距离平方涨，手机
       // 浏览器难以为 512MB 共享堆扩容（grow 直接 RangeError），压缩半径
       // 让启动全程留在初始堆内。桌面保持默认 12。
+      // 账号系统注入（离线 / 微软正版 MSA / 第三方外置登录 Yggdrasil）
+      let activeAcc = null;
+      try {
+        if (window.SRAccounts && typeof window.SRAccounts.getActiveAccount === 'function') {
+          activeAcc = window.SRAccounts.getActiveAccount();
+        } else {
+          const rawAccs = localStorage.getItem('sr_accounts_v1');
+          const list = rawAccs ? JSON.parse(rawAccs) : [];
+          const aid = localStorage.getItem('sr_active_account_id');
+          activeAcc = list.find((x) => x.id === aid) || list[0] || null;
+        }
+      } catch {}
       const argv = IS_TOUCH ? ['/sunrise-client', '--radius', '4'] : (LOW_MEM ? ['/sunrise-client', '--radius', '6'] : ['/sunrise-client']);
+      if (activeAcc && activeAcc.name) {
+        if ((activeAcc.type === 'msa' || activeAcc.type === 'yggdrasil') && activeAcc.accessToken && activeAcc.uuid) {
+          const sessionPath = '/tmp/sunrise/.sunrise-session.json';
+          const sessionObj = {
+            name: activeAcc.name,
+            uuid: activeAcc.uuid,
+            access_token: activeAcc.accessToken,
+            user_type: 'msa',
+            ...(activeAcc.xuid ? { xuid: activeAcc.xuid } : {}),
+            ...(activeAcc.type === 'yggdrasil' && activeAcc.apiUrl ? { auth_server: activeAcc.apiUrl } : {}),
+          };
+          const sb = enc.encode(JSON.stringify(sessionObj));
+          const sp = seedStr(g, sessionPath);
+          const sd = writeScratch(g, sb);
+          g.sr_vfs_seed_file(sp.p, sp.n, sd, sb.length);
+          g.sr_seed_free(sd, sb.length);
+          g.sr_seed_free(sp.p, sp.n);
+          argv.push('--session-file', sessionPath, '--name', activeAcc.name);
+          if (activeAcc.type === 'yggdrasil' && activeAcc.apiUrl) {
+            const ek = seedStr(g, 'SUNRISE_YGGDRASIL_URL'), ev = seedStr(g, activeAcc.apiUrl);
+            g.sr_env_seed(ek.p, ek.n, ev.p, ev.n);
+          }
+          logLine(`[壳·账号] 当前登录：${activeAcc.name}（${activeAcc.type === 'yggdrasil' ? '外置登录 ' + activeAcc.apiUrl : '微软正版'}）\n`);
+        } else {
+          argv.push('--name', activeAcc.name);
+          logLine(`[壳·账号] 当前登录：${activeAcc.name}（离线账号）\n`);
+        }
+      }
       // SR_R18: URL 注入引擎参数（探针/深链）。引擎解析器对未知参数直接报错，
       // 所以白名单过滤：?srargs=--world%20Probe%20--seed%201234&radius=6 不再需要
       // 盲点画布进世界生成，也允许把「继续上次的存档」做成链接。

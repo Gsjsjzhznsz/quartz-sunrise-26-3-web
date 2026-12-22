@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0e1026">
 <title>Quartz Sunrise 26.3 Web</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230e1026'/%3E%3Crect x='3' y='3' width='10' height='10' rx='2' fill='%238b8cff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=b773b654b55a48c5">
+<link rel="stylesheet" href="./style.css?v=8b6cd749fd617014">
 </head>
 <body data-ctrl="auto">
 
@@ -138,6 +138,11 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
           <span data-i18n="nav.home">主页</span>
         </button>
+        <button class="qz-nav-item" data-qz-page="accounts" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span>账号管理</span>
+          <span class="qz-nav-badge" id="nav-account-badge">离线</span>
+        </button>
         <button class="qz-nav-item" data-qz-page="download" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
           <span data-i18n="nav.download">下载中心</span>
@@ -191,6 +196,7 @@
               <span class="qz-badge info" id="home-gpu-badge">检测 GPU…</span>
               <span class="qz-badge dim" id="home-coi-badge">隔离检测中</span>
               <button class="qz-badge info" id="home-relay-badge" type="button" style="cursor:pointer;border:none">TCP 联机：测速中…</button>
+              <button class="qz-badge dim" id="home-account-badge" data-qz-jump="accounts" type="button" style="cursor:pointer;border:none">👤 Player（离线账号）</button>
             </div>
             <h1 class="qz-hero-title">Quartz Sunrise 26.3 Web</h1>
             <p class="qz-hero-sub" data-i18n="home.sub">Rust 原生 Minecraft 客户端 WebAssembly 移植版 · 支持 WebGPU 硬件渲染、.smod / .hmod 双格式模组与 Quartz 风格高级引擎配置。</p>
@@ -272,6 +278,108 @@
       </section>
 
       <!-- ── 2. 下载中心（market.js 内嵌挂载点） ── -->
+      <!-- ── 账号管理 ── -->
+      <section class="qz-page" id="qz-page-accounts">
+        <div class="qz-page-bar">
+          <div>
+            <h2 class="qz-page-title">账号管理</h2>
+            <p class="qz-page-sub">支持离线账号、微软正版（MSA）与第三方外置登录（Yggdrasil / LittleSkin / authlib-injector），切换后重启引擎生效。</p>
+          </div>
+        </div>
+
+        <div class="qz-acc-grid">
+          <div class="qz-card">
+            <h3 style="margin:0 0 12px;font-size:15px;">已保存账号</h3>
+            <div class="qz-acc-list" id="acc-list"></div>
+          </div>
+
+          <div class="qz-card">
+            <h3 style="margin:0 0 12px;font-size:15px;">添加 / 登录账号</h3>
+            <div class="qz-acc-tabs">
+              <button class="qz-chip active" data-acc-tab="offline" type="button">离线账号</button>
+              <button class="qz-chip" data-acc-tab="msa" type="button">微软正版 (MSA)</button>
+              <button class="qz-chip" data-acc-tab="yggdrasil" type="button">第三方外置登录 (Yggdrasil)</button>
+            </div>
+
+            <!-- 离线账号 -->
+            <div class="qz-acc-pane active" id="acc-pane-offline">
+              <div class="qz-acc-field">
+                <label for="acc-offline-name">玩家昵称（1–16 字符）</label>
+                <input class="qz-acc-input" id="acc-offline-name" maxlength="16" placeholder="例如：Steve" autocomplete="off">
+              </div>
+              <div class="qz-acc-field">
+                <label for="acc-offline-uuid">自定义 UUID（可选，留空按原版 OfflinePlayer 规则自动生成）</label>
+                <input class="qz-acc-input" id="acc-offline-uuid" placeholder="留空自动生成" autocomplete="off">
+              </div>
+              <div class="qz-acc-row">
+                <button class="qz-btn primary" id="acc-offline-add" type="button">添加并设为当前账号</button>
+              </div>
+            </div>
+
+            <!-- 微软正版 -->
+            <div class="qz-acc-pane" id="acc-pane-msa">
+              <div class="qz-acc-status">方式一：通过微软 OAuth 设备码登录（自动完成 Xbox Live → XSTS → Minecraft 正版令牌换取）。</div>
+              <div class="qz-acc-field">
+                <label for="acc-msa-client-id">Azure Client ID（可选，留空使用默认公共 ID）</label>
+                <input class="qz-acc-input" id="acc-msa-client-id" placeholder="留空使用默认 00000000402b5328" autocomplete="off">
+              </div>
+              <div class="qz-acc-row">
+                <button class="qz-btn primary" id="acc-msa-start" type="button">获取微软登录设备码</button>
+              </div>
+              <div class="qz-acc-codebox" id="acc-msa-codebox">
+                <span class="qz-acc-code" id="acc-msa-code">--------</span>
+                <button class="qz-btn primary sm" id="acc-msa-open" type="button">复制设备码并前往微软验证 →</button>
+              </div>
+              <div class="qz-acc-status" id="acc-msa-status"></div>
+
+              <div class="qz-acc-divider"></div>
+              <div class="qz-acc-status">方式二：直接导入正版 / 外置 <code>session.json</code>（兼容 Sunrise / Quartz / Prism 导出，零跨域限制）。</div>
+              <div class="qz-acc-field">
+                <textarea class="qz-acc-textarea" id="acc-msa-import-json" placeholder='{"name":"Notch","uuid":"069a79f4-44e9-4726-a5be-fca90e38aaf5","access_token":"...","user_type":"msa"}'></textarea>
+              </div>
+              <div class="qz-acc-row">
+                <button class="qz-btn" id="acc-msa-import-btn" type="button">导入会话 JSON 并设为当前</button>
+              </div>
+            </div>
+
+            <!-- 第三方外置登录 -->
+            <div class="qz-acc-pane" id="acc-pane-yggdrasil">
+              <div class="qz-acc-row">
+                <span style="font-size:12px;color:rgba(226,232,240,.7);">常用皮肤站预设：</span>
+                <button class="qz-chip" data-ygg-preset="https://littleskin.cn/api/yggdrasil" type="button">LittleSkin</button>
+                <button class="qz-chip" data-ygg-preset="https://skin.mualliance.ltd/api/yggdrasil" type="button">MUA 皮肤站</button>
+              </div>
+              <div class="qz-acc-field">
+                <label for="acc-ygg-api">Yggdrasil API 根地址（authlib-injector）</label>
+                <input class="qz-acc-input" id="acc-ygg-api" value="https://littleskin.cn/api/yggdrasil" placeholder="https://littleskin.cn/api/yggdrasil">
+              </div>
+              <div class="qz-acc-field">
+                <label for="acc-ygg-user">皮肤站邮箱 / 账号</label>
+                <input class="qz-acc-input" id="acc-ygg-user" placeholder="email@example.com" autocomplete="username">
+              </div>
+              <div class="qz-acc-field">
+                <label for="acc-ygg-pass">密码（仅用于向皮肤站换取令牌，不会保存在本地）</label>
+                <input class="qz-acc-input" id="acc-ygg-pass" type="password" placeholder="••••••••" autocomplete="current-password">
+              </div>
+              <div class="qz-acc-row">
+                <button class="qz-btn primary" id="acc-ygg-login" type="button">外置账号登录</button>
+              </div>
+              <div class="qz-acc-status" id="acc-ygg-status"></div>
+              <div class="qz-acc-row" id="acc-ygg-profiles" style="display:none;"></div>
+            </div>
+
+            <div class="qz-acc-divider" style="margin-top:14px;"></div>
+            <div class="qz-acc-field" style="margin-top:8px;">
+              <label for="acc-cors-proxy">认证 CORS 转发代理（可选，浏览器直连受限时自动使用；支持填自己的 Cloudflare Worker 地址）</label>
+              <div class="qz-acc-row">
+                <input class="qz-acc-input" id="acc-cors-proxy" style="flex:1;min-width:180px;" placeholder="留空使用内置代理池，如 https://your-worker.workers.dev/?url=">
+                <button class="qz-btn sm" id="acc-cors-proxy-save" type="button">保存代理</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="qz-page" id="qz-page-download">
         <div id="qz-market-mount" class="qz-market-host"></div>
       </section>
@@ -553,7 +661,8 @@
 <script type="importmap">
 { "imports": { "sr": "./sr-host.js?v=9682b4774a5e32ea" } }
 </script>
-<script type="module" src="./main.js?v=eb4ae7c2d912373e"></script>
+<script type="module" src="./main.js?v=2acab3240bf6de96"></script>
+<script type="module" src="./accounts.js?v=0357dfb41da76c86"></script>
 <script type="module" src="./ui.js?v=b9c553962abfffad"></script>
 <script type="module" src="./market.js?v=4ca794eb6a3b9690"></script>
 </body>

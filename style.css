@@ -999,3 +999,30 @@ body[data-ctrl="off"] .ctrl { display: none !important; }
   #log-bar { bottom: 26vh; }
   #log { height: 26vh; }
 }
+
+/* ── 账号管理界面 ── */
+.qz-acc-grid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .qz-acc-grid { grid-template-columns: 1fr; } }
+.qz-acc-list { display: flex; flex-direction: column; gap: 10px; }
+.qz-acc-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09); transition: border-color .18s, background .18s; flex-wrap: wrap; }
+.qz-acc-item.active { border-color: rgba(129,140,248,.65); background: rgba(99,102,241,.14); }
+.qz-acc-avatar { width: 42px; height: 42px; border-radius: 9px; image-rendering: pixelated; flex-shrink: 0; border: 1px solid rgba(255,255,255,.15); }
+.qz-acc-info { flex: 1; min-width: 150px; }
+.qz-acc-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.qz-acc-name { font-weight: 700; font-size: 14px; color: #f8fafc; }
+.qz-acc-sub { font-size: 12px; color: rgba(226,232,240,.68); margin-top: 3px; word-break: break-all; }
+.qz-acc-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.qz-btn.sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+.qz-acc-tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.qz-acc-pane { display: none; flex-direction: column; gap: 11px; }
+.qz-acc-pane.active { display: flex; }
+.qz-acc-field { display: flex; flex-direction: column; gap: 5px; }
+.qz-acc-field label { font-size: 12px; color: rgba(226,232,240,.78); font-weight: 600; }
+.qz-acc-input, .qz-acc-textarea { width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: rgba(15,23,42,.55); color: #f8fafc; font-size: 13px; outline: none; }
+.qz-acc-input:focus, .qz-acc-textarea:focus { border-color: rgba(129,140,248,.75); }
+.qz-acc-textarea { min-height: 76px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; resize: vertical; }
+.qz-acc-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.qz-acc-status { font-size: 12px; color: rgba(186,230,253,.92); line-height: 1.5; }
+.qz-acc-codebox { display: none; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 12px; background: rgba(56,189,248,.12); border: 1px solid rgba(56,189,248,.35); flex-wrap: wrap; }
+.qz-acc-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 20px; font-weight: 800; letter-spacing: 3px; color: #7dd3fc; }
+.qz-acc-divider { height: 1px; background: rgba(255,255,255,.09); margin: 4px 0; }
