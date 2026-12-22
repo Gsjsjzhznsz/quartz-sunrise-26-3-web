@@ -1037,13 +1037,21 @@ function trackIdb(db) {
   return db;
 }
 
+let _cachedSaveDb = null;
 function openIdb() {
+  if (_cachedSaveDb) return Promise.resolve(_cachedSaveDb);
   return new Promise((resolve, reject) => {
     const rq = indexedDB.open('sunrise-web', 1);
     rq.onupgradeneeded = () => {
       if (!rq.result.objectStoreNames.contains('saves')) rq.result.createObjectStore('saves');
     };
-    rq.onsuccess = () => resolve(trackIdb(rq.result));
+    rq.onsuccess = () => {
+      const db = trackIdb(rq.result);
+      const prevClose = db.onclose;
+      db.onclose = () => { _cachedSaveDb = null; if (prevClose) prevClose(); };
+      _cachedSaveDb = db;
+      resolve(db);
+    };
     rq.onerror = () => reject(rq.error);
   });
 }
@@ -1074,14 +1082,29 @@ async function saveToIdb(bytes) {
 }
 
 // 解析 sr_vfs_dump（SRVD v1）为文件清单，恢复时逐文件 seed 回放。
+function detectSrvdHeader(bytes, dv, total) {
+  // 兼容两种 SRVD v1 头：标准 16 字节（含 4B count）与 12 字节（旧版 sr_vfs_dump 漏写 4B count）
+  // 判定依据：首条记录的 [kind(0/1)][plen(1..4096)][path[0]==='/'] 出现在偏移 12 还是 16。
+  const isEntryAt = (off) => {
+    if (off + 6 > total) return false;
+    const k = bytes[off];
+    if (k !== 0 && k !== 1) return false;
+    const plen = dv.getUint32(off + 1, true);
+    return plen >= 1 && plen <= 4096 && off + 5 + plen <= total && bytes[off + 5] === 0x2f;
+  };
+  if (isEntryAt(16)) return { start: 16, count: dv.getUint32(12, true) };
+  if (isEntryAt(12)) return { start: 12, count: 0x7fffffff };
+  return { start: 16, count: total >= 16 ? dv.getUint32(12, true) : 0 };
+}
+
 function parseDump(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const total = dv.getUint32(0, true);
-  let o = 8; // 跳过长度前缀 + "SRVD"
-  o += 4; // version
-  const count = dv.getUint32(o, true); o += 4;
+  const total = Math.min(dv.getUint32(0, true), bytes.byteLength);
+  const hdr = detectSrvdHeader(bytes, dv, total);
+  let o = hdr.start;
+  const count = hdr.count;
   const files = [];
-  for (let i = 0; i < count && o < total; i++) {
+  for (let i = 0; i < count && o + 14 <= total; i++) {
     const kind = bytes[o]; o += 1;
     const plen = dv.getUint32(o, true); o += 4;
     const path = dec.decode(bytes.subarray(o, o + plen)); o += plen;
@@ -1173,11 +1196,12 @@ async function saveDump(bytes) {
 // [u64 mtime][u8 可写][文件: u32 长度+字节] }（对过 pal_vfs.rs sr_vfs_dump）。
 function parseDumpToFiles(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const total = dv.getUint32(0, true);
-  let o = 12;
-  const count = dv.getUint32(o, true); o += 4;
+  const total = Math.min(dv.getUint32(0, true), bytes.byteLength);
+  const hdr = detectSrvdHeader(bytes, dv, total);
+  let o = hdr.start;
+  const count = hdr.count;
   const files = [];
-  for (let i = 0; i < count && o < total; i++) {
+  for (let i = 0; i < count && o + 14 <= total; i++) {
     const kind = bytes[o]; o += 1;
     const plen = dv.getUint32(o, true); o += 4;
     const path = dec.decode(bytes.subarray(o, o + plen)); o += plen;
@@ -2223,6 +2247,7 @@ async function boot() {
           }
         } catch {}
         setProgress(24, `已恢复存档（${n} 个文件）`);
+        logLine(`[壳] 已恢复本地 VFS 存档：${n} 个文件${skipped ? `（跳过 ${skipped} 个）` : ''}\n`);
         if (BOOT_CHANGED && skipped) logLine(`[壳] boot 已更新：作废旧预读缓存 ${skipped} 个（将重新生成）`);
       } catch (e) { console.warn('存档恢复失败，忽略', e); }
     }
@@ -3233,7 +3258,7 @@ window.SRPersistSave = () => wasmExports ? persistSave(wasmExports, { silent: tr
 // 前台每 60 秒静默自动存档 + 切后台 / 关闭页面立即落盘（避免 40MB VFS dump 频繁卡顿主线程）
 setInterval(() => {
   if (wasmExports) persistSave(wasmExports, { silent: true });
-}, 60000);
+}, 20000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && wasmExports) persistSave(wasmExports, { silent: true });
 });
