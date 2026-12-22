@@ -35,7 +35,7 @@ jobs:
       CARGO_PROFILE_RELEASE_OPT_LEVEL: 's'
       CARGO_PROFILE_RELEASE_LTO: 'thin'
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-      CARGO_PROFILE_RELEASE_STRIP: 'symbols'
+      CARGO_PROFILE_RELEASE_STRIP: 'debuginfo'
       CARGO_PROFILE_RELEASE_PANIC: 'abort'
     steps:
       - uses: actions/checkout@v4
@@ -120,7 +120,42 @@ jobs:
           cp target/wasm32-unknown-unknown/release/sunrise-client.wasm web/shell/out/raw-sunrise-client.wasm
           python3 web/tools/patch_memory.py web/shell/out/sunrise_client_bg.wasm \
             web/shell/out/sunrise_client_bg.wasm --raw=web/shell/out/raw-sunrise-client.wasm || true
-          node -e "const fs=require('fs');WebAssembly.compile(fs.readFileSync('web/shell/out/sunrise_client_bg.wasm')).then(m=>{const im=WebAssembly.Module.imports(m);const mem=im.find(i=>i.kind==='memory');console.log('memory import:', JSON.stringify(mem));if(!mem)throw new Error('memory import missing');const names=WebAssembly.Module.exports(m).map(e=>e.name);for(const n of ['__wasm_init_tls','__stack_pointer','__tls_base','__tls_size','__tls_align','sr_audio_open','sr_audio_pull','sr_wasm_horizon_host','sr_wasm_horizon_host_reply'])if(!names.includes(n))throw new Error('missing export '+n);console.log('wasm surgery verified, memory module =', mem.module)})"
+          rm -f web/shell/out/raw-sunrise-client.wasm
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('web/shell/out/sunrise_client_bg.wasm')
+          b = p.read_bytes()
+          assert b[:4] == b'\x00asm'
+          out = bytearray(b[:8])
+          off, n, stripped = 8, len(b), 0
+          while off < n:
+              sec_start = off
+              sid = b[off]; off += 1
+              sz = shift = 0
+              while True:
+                  x = b[off]; off += 1
+                  sz |= (x & 0x7f) << shift
+                  if not (x & 0x80): break
+                  shift += 7
+              payload_start, sec_end = off, off + sz
+              drop = False
+              if sid == 0:
+                  q, nlen, nshift = payload_start, 0, 0
+                  while q < sec_end:
+                      x = b[q]; q += 1
+                      nlen |= (x & 0x7f) << nshift
+                      if not (x & 0x80): break
+                      nshift += 7
+                  if b[q:q+nlen].decode('utf-8', 'replace') in ('name', 'producers'):
+                      drop = True
+                      stripped += (sec_end - sec_start)
+              if not drop:
+                  out.extend(b[sec_start:sec_end])
+              off = sec_end
+          p.write_bytes(out)
+          print(f'stripped name/producers sections: {len(b)} -> {len(out)} bytes (-{stripped/1048576:.2f} MiB)')
+          PY
+          node -e "const fs=require('fs');WebAssembly.compile(fs.readFileSync('web/shell/out/sunrise_client_bg.wasm')).then(m=>{const im=WebAssembly.Module.imports(m);const mem=im.find(i=>i.kind==='memory');console.log('memory import:', JSON.stringify(mem));if(!mem)throw new Error('memory import missing');const names=WebAssembly.Module.exports(m).map(e=>e.name);for(const n of ['__wasm_init_tls','__wasm_init_memory','__stack_pointer','__tls_base','__tls_size','__tls_align','sr_audio_open','sr_audio_pull','sr_wasm_horizon_host','sr_wasm_horizon_host_reply'])if(!names.includes(n))throw new Error('missing export '+n);console.log('wasm surgery + strip verified, memory module =', mem.module)})"
 
       - name: Patch glue (adoptInstance for the manual-instantiation shell)
         run: |
