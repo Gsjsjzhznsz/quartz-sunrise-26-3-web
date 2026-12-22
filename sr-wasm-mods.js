@@ -206,52 +206,174 @@ function extractExportedHooks(wasmModule) {
 
 
 // Horizon ABI v1 钩子名称 → wire hook_id 精确映射表（来自 horizon_hook 分发表实测）
-const HORIZON_HOOK_NAME_TO_ID = {
-  register: 1,
-  world_lifecycle: 4,
-  server_tick: 10,
-  level_tick_pre: 11,
-  level_tick_post: 12,
-  register_commands: 20,
-  run_mod_command: 21,
-  menu_clicked: 22,
-  menu_closed: 23,
-  right_click_block: 25,
-  attack_entity: 31,
-  left_click_block: 39,
-  player_tick_post: 41,
-  living_incoming_damage: 43,
-  player_logged_in: 51,
-  player_logged_out: 52,
-  screen_render_post: 59,
-  screen_mouse_button_pressed_pre: 61,
-  screen_mouse_button_released_pre: 62,
-  block_highlight: 65,
-  living_entity_use_item_start: 69,
-  screen_key_pressed_pre: 72,
-  screen_char_typed_pre: 73,
-  living_entity_use_item_tick: 74,
-  compute_fov: 77,
-  mouse_button_pre: 80,
-  mouse_button_post: 81,
-  mouse_scrolling: 91,
-  living_entity_use_item_stop: 97,
-  hears_projectile_impacts: 98,
-  projectile_impact: 105,
-  living_jump: 284,
-  client_tick_post: 333,
-  client_tick_pre: 334,
-  item_attribute_modifier: 462,
-  player_break_speed: 497,
-  player_destroyed_block: 557,
-  right_click_item: 588,
-  screen_render_pre: 595,
+// Canonical hook IDs exchanged with Rust `wasm_bridge.rs` (`mod hook_id`).
+// Each guest `.hmod` can have its own internal opcode numbering; we probe each
+// guest's `*9hook_name(retPtr, op)` export at load time to map hookName -> guestOp.
+const CANONICAL_ID_TO_HOOK_NAME = {
+  1: 'register',
+  9: 'level_tick_pre',
+  10: 'server_tick',
+  12: 'level_tick_post',
+  20: 'register_commands',
+  22: 'menu_clicked',
+  23: 'menu_closed',
+  25: 'right_click_block',
+  31: 'attack_entity',
+  32: 'run_mod_command',
+  41: 'player_tick_post',
+  51: 'player_logged_in',
+  52: 'player_logged_out',
+  57: 'left_click_block',
+  59: 'screen_render_post',
+  61: 'screen_mouse_button_pressed_pre',
+  62: 'screen_mouse_button_released_pre',
+  72: 'screen_key_pressed_pre',
+  73: 'screen_char_typed_pre',
+  77: 'compute_fov',
+  91: 'mouse_scrolling',
+  104: 'living_entity_use_item_start',
+  106: 'screen_mouse_scrolled_pre',
+  115: 'mouse_button_pre',
+  116: 'mouse_button_post',
+  120: 'screen_key_released_pre',
+  125: 'input_key',
+  127: 'screen_mouse_dragged_pre',
+  133: 'living_entity_use_item_tick',
+  135: 'living_entity_use_item_stop',
+  141: 'client_level_load',
+  142: 'client_level_unload',
+  147: 'gui_layer_pre',
+  148: 'gui_layer_post',
+  333: 'client_tick_post',
+  334: 'client_tick_pre',
+  462: 'item_attribute_modifier',
+  497: 'player_break_speed',
+  540: 'key_mapping_pre',
+  541: 'left_click_empty',
+  557: 'player_destroyed_block',
+  588: 'right_click_item',
+  595: 'screen_render_pre',
+  674: 'render_gui_post',
+  675: 'render_gui_pre',
+  687: 'right_click_empty',
+  737: 'use_item_on_block',
 };
 
-function decodeHorizonSubscriptions(bytes) {
+// Fallback guest opcode table (verified against Horizon ABI v1 789-hook layout)
+// used only if a `.hmod` strips its `*9hook_name` symbol.
+const FALLBACK_HOOK_NAME_TO_OP = {
+  register: 1,
+  world_lifecycle: 2,
+  server_tick: 8,
+  level_tick_pre: 9,
+  level_tick_post: 10,
+  register_commands: 31,
+  run_mod_command: 32,
+  menu_clicked: 33,
+  menu_closed: 34,
+  right_click_block: 39,
+  attack_entity: 45,
+  left_click_block: 57,
+  player_tick_pre: 58,
+  player_tick_post: 59,
+  living_incoming_damage: 61,
+  player_logged_in: 69,
+  player_logged_out: 70,
+  screen_render_post: 91,
+  screen_mouse_button_pressed_pre: 93,
+  screen_mouse_button_released_pre: 94,
+  living_entity_use_item_start: 104,
+  screen_mouse_scrolled_pre: 106,
+  screen_key_pressed_pre: 108,
+  screen_char_typed_pre: 109,
+  compute_fov: 112,
+  mouse_button_pre: 115,
+  mouse_button_post: 116,
+  screen_key_released_pre: 120,
+  input_key: 125,
+  mouse_scrolling: 126,
+  screen_mouse_dragged_pre: 127,
+  living_entity_use_item_tick: 133,
+  living_entity_use_item_stop: 135,
+  client_level_load: 141,
+  client_level_unload: 142,
+  hears_projectile_impacts: 143,
+  projectile_impact: 144,
+  gui_layer_pre: 147,
+  gui_layer_post: 148,
+  living_jump: 349,
+  client_tick_post: 434,
+  client_tick_pre: 435,
+  item_attribute_modifier: 526,
+  key_mapping_pre: 540,
+  left_click_empty: 541,
+  player_break_speed: 608,
+  player_destroyed_block: 610,
+  render_gui_post: 674,
+  render_gui_pre: 675,
+  right_click_empty: 687,
+  right_click_item: 688,
+  screen_render_pre: 705,
+  use_item_on_block: 737,
+};
+
+/**
+ * Dynamically probe a guest `.hmod`'s `wire_guest::generated::hook_name(retPtr, op)`
+ * export to build an exact `hookName -> guestOp` map for that specific `.hmod` binary.
+ */
+function probeHorizonHookTable(modInstance, memory) {
+  const map = new Map();
+  map.set('register', 1);
+  if (!modInstance || !memory) return map;
+  const exports = modInstance.exports || {};
+  let hookNameFn = null;
+  for (const [k, v] of Object.entries(exports)) {
+    if (typeof v === 'function' && k.includes('9hook_name') && k.includes('wire_guest')) {
+      hookNameFn = v;
+      break;
+    }
+  }
+  const inFn = exports.horizon_in || exports.sunrise_in;
+  if (!hookNameFn || typeof inFn !== 'function') {
+    for (const [k, v] of Object.entries(FALLBACK_HOOK_NAME_TO_OP)) map.set(k, v);
+    return map;
+  }
+  try {
+    const retPtr = inFn(16) >>> 0;
+    const dec = new TextDecoder('utf-8', { fatal: false });
+    let emptyStreak = 0;
+    for (let op = 1; op < 900; op++) {
+      hookNameFn(retPtr, op);
+      const dv = new DataView(memory.buffer);
+      const ptr = dv.getUint32(retPtr, true);
+      const len = dv.getUint32(retPtr + 4, true);
+      if (ptr > 0 && len > 0 && len < 128 && ptr + len <= memory.buffer.byteLength) {
+        const name = dec.decode(new Uint8Array(memory.buffer, ptr, len));
+        if (/^[a-z0-9_]+$/.test(name)) {
+          map.set(name, op);
+          emptyStreak = 0;
+          continue;
+        }
+      }
+      emptyStreak++;
+      if (op > 750 && emptyStreak > 40) break;
+    }
+  } catch {}
+  if (map.size <= 1) {
+    for (const [k, v] of Object.entries(FALLBACK_HOOK_NAME_TO_OP)) map.set(k, v);
+  }
+  return map;
+}
+
+/**
+ * Decode Horizon ABI v1 `callHook(0)` subscription table:
+ * `[u32 count, (u32 name_len, utf8 name, i32 priority, u8 receive_cancelled)...]`
+ */
+function decodeHorizonSubscriptions(bytes, hookNameToOp) {
   const names = [];
-  const ids = new Set([1]); // register (1) 始终存在
-  if (!bytes || bytes.byteLength < 4) return { names, ids };
+  const nameSet = new Set(['register']); // register (1) 始终存在
+  const ids = new Set([1]);
+  if (!bytes || bytes.byteLength < 4) return { names, nameSet, ids };
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const dec = new TextDecoder('utf-8', { fatal: false });
   let off = 0;
@@ -260,14 +382,17 @@ function decodeHorizonSubscriptions(bytes) {
   for (let i = 0; i < count && off + 4 <= bytes.byteLength; i++) {
     const slen = dv.getUint32(off, true);
     off += 4;
-    if (off + slen > bytes.byteLength) break;
+    if (slen === 0 || off + slen > bytes.byteLength) break;
     const name = dec.decode(bytes.subarray(off, off + slen));
     off += slen;
+    // Skip 5-byte listener metadata trailer: priority (i32 LE) + receive_cancelled (u8)
+    if (off + 5 <= bytes.byteLength) off += 5;
     names.push(name);
-    const id = HORIZON_HOOK_NAME_TO_ID[name];
-    if (id !== undefined) ids.add(id);
+    nameSet.add(name);
+    const op = hookNameToOp ? hookNameToOp.get(name) : FALLBACK_HOOK_NAME_TO_OP[name];
+    if (op !== undefined) ids.add(op);
   }
-  return { names, ids };
+  return { names, nameSet, ids };
 }
 
 export class WasmModInstance {
@@ -907,6 +1032,7 @@ class WasmModManager {
   async loadFromArchives(archives, opts = {}) {
     this._mods.clear();
     this._errors.clear();
+    this._workerBundle = null;
     const candidates = [];
 
     for (const item of archives) {
@@ -971,20 +1097,25 @@ class WasmModManager {
       try {
         const inst = await instantiateWasmModAsync(stdModule, wasmBytes, meta, hostBridge);
         if (inst.abiKind === 'horizon-v1') {
+          inst.hookNameToOp = probeHorizonHookTable(inst.modInstance, inst.memory);
           const subBytes = inst.callHook(0, new Uint8Array(0));
-          const { names, ids } = decodeHorizonSubscriptions(subBytes);
+          const { names, nameSet, ids } = decodeHorizonSubscriptions(subBytes, inst.hookNameToOp);
           if (names.length > 0) inst.hooks = names;
+          inst.hookNames = nameSet;
           inst.horizonHooks = ids;
         }
         this._mods.set(meta.id, inst);
         if (!this._workerBundle) this._workerBundle = { stdModule, mods: [] };
         this._workerBundle.mods.push({
+          id: meta.id,
           meta,
           modModule: inst.modModule,
           wasmBytes,
           abiKind: inst.abiKind,
           hooks: inst.hooks.slice(),
-          horizonHooks: inst.horizonHooks ? [...inst.horizonHooks] : [],
+          hookNames: inst.hookNames ? [...inst.hookNames] : ['register'],
+          hookNameToOp: inst.hookNameToOp ? Object.fromEntries(inst.hookNameToOp.entries()) : null,
+          horizonHooks: inst.horizonHooks ? [...inst.horizonHooks] : [1],
         });
         loaded.push(inst.getSummary());
         const hookHint = inst.hooks.length ? `，导出钩子 ${inst.hooks.join(', ')}` : '';
@@ -1105,6 +1236,12 @@ class WasmModManager {
         const inst = instantiateWasmMod(stdModule, entry.modModule || entry.wasmBytes, entry.meta, hostBridge);
         inst.abiKind = entry.abiKind || inst.abiKind;
         if (Array.isArray(entry.hooks) && entry.hooks.length) inst.hooks = entry.hooks.slice();
+        inst.hookNames = new Set(Array.isArray(entry.hookNames) ? entry.hookNames : ['register']);
+        if (entry.hookNameToOp && typeof entry.hookNameToOp === 'object') {
+          inst.hookNameToOp = new Map(Object.entries(entry.hookNameToOp));
+        } else if (inst.abiKind === 'horizon-v1') {
+          inst.hookNameToOp = probeHorizonHookTable(inst.modInstance, inst.memory);
+        }
         inst.horizonHooks = new Set(Array.isArray(entry.horizonHooks) ? entry.horizonHooks : [1]);
         this._mods.set(entry.meta.id, inst);
       } catch (e) {
@@ -1121,33 +1258,58 @@ class WasmModManager {
     if (!modId) return false;
     if (this._mods.has(modId)) return true;
     if (this._lazyBundle && Array.isArray(this._lazyBundle.mods)) {
-      return this._lazyBundle.mods.some((entry) => entry && entry.id === modId);
+      return this._lazyBundle.mods.some((entry) => entry && (entry.id || entry.meta?.id) === modId);
     }
     return false;
   }
 
   hasHook(hookId) {
     const id = hookId | 0;
+    if (id === 674) this._engineCallsRenderGuiPostWire = true;
+    const hookName = CANONICAL_ID_TO_HOOK_NAME[id] || null;
     const target = this._activeModId || null;
     if (this._mods.size === 0 && this._lazyBundle && !this._lazyInstantiated) {
       for (const entry of this._lazyBundle.mods) {
-        if (target && entry.id !== target) continue;
+        const eid = entry.id || entry.meta?.id;
+        if (target && eid !== target) continue;
         if (entry.abiKind !== 'horizon-v1') continue;
-        if (Array.isArray(entry.horizonHooks) && entry.horizonHooks.includes(id)) return true;
+        if (hookName && Array.isArray(entry.hookNames) && entry.hookNames.includes(hookName)) return true;
+        if (!hookName && Array.isArray(entry.horizonHooks) && entry.horizonHooks.includes(id)) return true;
       }
       return false;
     }
     for (const inst of this._mods.values()) {
       if (target && inst.id !== target) continue;
       if (inst.poisoned || inst.abiKind !== 'horizon-v1') continue;
-      if (inst.horizonHooks && inst.horizonHooks.has(id)) return true;
+      if (hookName && inst.hookNames && inst.hookNames.has(hookName)) return true;
+      if (!hookName && inst.horizonHooks && inst.horizonHooks.has(id)) return true;
     }
     return false;
+  }
+
+  callHookByName(hookName, reqBytes) {
+    this._ensureWorkerInstantiated();
+    const target = this._activeModId || null;
+    let lastReply = null;
+    for (const inst of this._mods.values()) {
+      if (target && inst.id !== target) continue;
+      if (inst.poisoned || inst.abiKind !== 'horizon-v1') continue;
+      if (inst.hookNames && !inst.hookNames.has(hookName)) continue;
+      const op = inst.hookNameToOp ? inst.hookNameToOp.get(hookName) : FALLBACK_HOOK_NAME_TO_OP[hookName];
+      if (op === undefined) continue;
+      const reply = inst.callHook(op, reqBytes);
+      if (reply !== null) lastReply = reply;
+    }
+    return lastReply;
   }
 
   callHookWire(hookId, reqBytes) {
     this._ensureWorkerInstantiated();
     const id = hookId | 0;
+    const hookName = CANONICAL_ID_TO_HOOK_NAME[id] || null;
+    if (hookName) {
+      return this.callHookByName(hookName, reqBytes);
+    }
     const target = this._activeModId || null;
     let lastReply = null;
     for (const inst of this._mods.values()) {
@@ -1182,6 +1344,11 @@ class WasmModManager {
    * 返回 1 表示请求取消该可取消事件，返回 0 表示继续执行。
    */
   notifyEngineHook(hookName, arg0, arg1) {
+    // Immediate bridge for live WASM builds that call notify_hook('render_gui_post')
+    // with ActiveScope::from_client_draw already active before calling wire hook 674.
+    if (hookName === 'render_gui_post' && !this._engineCallsRenderGuiPostWire) {
+      this.callHookByName('render_gui_post', new Uint8Array(0));
+    }
     let cancel = 0;
     for (const mod of this._mods.values()) {
       if (mod.poisoned) continue;

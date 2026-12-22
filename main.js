@@ -11,7 +11,7 @@
 Error.stackTraceLimit = 100;
 
 import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close } from './sr-host.js?v=96c01989d0271bf6';
-import { wasmModManager } from './sr-wasm-mods.js?v=b390965ba6f86c3c';
+import { wasmModManager } from './sr-wasm-mods.js?v=c502504f23e07d5f';
 import { createNetSab } from './sr-net-ipc.js?v=068c46c71ef66efa';
 import { CrashGuardian } from './crash-guardian.js?v=90f477077a9bf2d1';
 import * as glue from './out/sunrise_client.js?v=f31d161d209e5530';
