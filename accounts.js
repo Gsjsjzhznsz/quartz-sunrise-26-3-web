@@ -276,6 +276,14 @@ function renderAccountList() {
     }
 
     if (acc.type === 'yggdrasil' && acc.apiUrl && acc.accessToken) {
+      if (Array.isArray(acc.profiles) && acc.profiles.length > 1) {
+        const swBtn = document.createElement('button');
+        swBtn.type = 'button';
+        swBtn.className = 'qz-btn sm';
+        swBtn.textContent = `切换角色 (${acc.profiles.length})`;
+        swBtn.addEventListener('click', () => toggleInlineProfilePicker(card, acc));
+        actions.append(swBtn);
+      }
       const refBtn = document.createElement('button');
       refBtn.type = 'button';
       refBtn.className = 'qz-btn sm';
@@ -637,10 +645,11 @@ function bindYggdrasilForm() {
           accessToken: finalToken,
           clientToken,
           apiUrl,
+          profiles: profiles.map((x) => ({ id: x.id, name: x.name })),
         });
         passInput.value = '';
         if (pickerEl) { pickerEl.innerHTML = ''; pickerEl.style.display = 'none'; }
-        if (statusEl) statusEl.textContent = `✓ 外置账号 ${prof.name} 登录成功（经由 ${r.via}）！`;
+        if (statusEl) statusEl.textContent = `✓ 外置账号 ${prof.name} 登录成功（经由 ${r.via}，共 ${profiles.length} 个可用角色）！`;
         toast(`外置账号 ${prof.name} 已登录`);
       };
 
@@ -649,14 +658,25 @@ function bindYggdrasilForm() {
       } else if (pickerEl) {
         if (statusEl) statusEl.textContent = `验证成功，检测到 ${profiles.length} 个角色，请选择要登录的角色：`;
         pickerEl.style.display = 'flex';
+        pickerEl.className = 'qz-acc-profile-grid';
         for (const prof of profiles) {
+          const isDef = selectedProfile && selectedProfile.id === prof.id;
           const b = document.createElement('button');
           b.type = 'button';
-          b.className = 'qz-btn primary sm';
-          b.textContent = `选择角色：${prof.name}`;
+          b.className = 'qz-acc-prof-btn';
+          const img = document.createElement('img');
+          img.className = 'qz-acc-avatar';
+          img.style.width = '28px'; img.style.height = '28px';
+          img.src = pixelAvatarDataUrl(prof.name + prof.id, 'yggdrasil');
+          const sp = document.createElement('span');
+          sp.textContent = isDef ? `${prof.name}（默认）` : prof.name;
+          b.append(img, sp);
           b.addEventListener('click', async () => {
-            b.disabled = true;
-            try { await finishProfile(prof); } catch (e) { toast(`切换角色失败：${e?.message || e}`); b.disabled = false; }
+            pickerEl.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+            try { await finishProfile(prof); } catch (e) {
+              toast(`切换角色失败：${e?.message || e}`);
+              pickerEl.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+            }
           });
           pickerEl.append(b);
         }
@@ -667,6 +687,55 @@ function bindYggdrasilForm() {
       loginBtn.disabled = false;
     }
   });
+}
+
+
+function toggleInlineProfilePicker(card, acc) {
+  const existing = card.querySelector('.qz-acc-inline-picker');
+  if (existing) { existing.remove(); return; }
+  const box = document.createElement('div');
+  box.className = 'qz-acc-inline-picker';
+  for (const prof of acc.profiles || []) {
+    const u = normalizeUuid(prof.id);
+    const isCur = u === acc.uuid;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = isCur ? 'qz-chip active' : 'qz-chip';
+    b.textContent = isCur ? `✓ ${prof.name}` : prof.name;
+    b.disabled = isCur;
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      b.textContent = `切换 ${prof.name}…`;
+      try {
+        const clientToken = acc.clientToken || randomClientToken();
+        const rf = await smartFetchJson(`${acc.apiUrl}/authserver/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accessToken: acc.accessToken, clientToken, selectedProfile: { id: prof.id, name: prof.name } }),
+        });
+        if (!rf.ok || !rf.json?.accessToken) throw new Error(rf.json?.errorMessage || `HTTP ${rf.status}`);
+        const list = loadAccounts();
+        const item = list.find((x) => x.id === acc.id);
+        if (item) {
+          item.name = prof.name;
+          item.uuid = u;
+          item.accessToken = rf.json.accessToken;
+          item.updatedAt = Date.now();
+          saveAccounts(list);
+          setActiveAccountId(item.id);
+        }
+        renderAccountList();
+        updateGlobalBadges();
+        toast(`已切换外置角色为：${prof.name}`);
+      } catch (e) {
+        toast(`切换角色失败（请先点刷新令牌或重新登录）：${e?.message || e}`);
+        b.disabled = false;
+        b.textContent = prof.name;
+      }
+    });
+    box.append(b);
+  }
+  card.append(box);
 }
 
 async function refreshYggdrasilAccount(id, btn) {

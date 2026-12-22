@@ -945,7 +945,7 @@ function bindShellSettings() {
 
 /* ───────────────────────────── Quartz 5 页导航 ───────────────────────────── */
 function switchPage(page) {
-  if (!['home', 'download', 'resources', 'settings', 'logs'].includes(page)) page = 'home';
+  if (!['home', 'accounts', 'download', 'resources', 'settings', 'logs', 'about'].includes(page)) page = 'home';
   state.activePage = page;
   document.querySelectorAll('[data-qz-page]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.qzPage === page);
@@ -963,6 +963,8 @@ function switchPage(page) {
     else renderEngineSettingsPane();
   } else if (page === 'logs') {
     syncLogMirror();
+  } else if (page === 'accounts') {
+    window.SRAccounts?.refreshUI?.();
   } else if (page === 'home') {
     refreshHomeStats();
   }

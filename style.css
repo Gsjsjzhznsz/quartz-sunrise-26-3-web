@@ -1026,3 +1026,8 @@ body[data-ctrl="off"] .ctrl { display: none !important; }
 .qz-acc-codebox { display: none; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 12px; background: rgba(56,189,248,.12); border: 1px solid rgba(56,189,248,.35); flex-wrap: wrap; }
 .qz-acc-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 20px; font-weight: 800; letter-spacing: 3px; color: #7dd3fc; }
 .qz-acc-divider { height: 1px; background: rgba(255,255,255,.09); margin: 4px 0; }
+
+.qz-acc-profile-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.qz-acc-prof-btn { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 10px; border: 1px solid rgba(129,140,248,.45); background: rgba(99,102,241,.18); color: #f8fafc; font-size: 13px; font-weight: 600; cursor: pointer; }
+.qz-acc-prof-btn:hover { background: rgba(99,102,241,.32); }
+.qz-acc-inline-picker { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; margin-top: 4px; border-top: 1px dashed rgba(255,255,255,.12); }
