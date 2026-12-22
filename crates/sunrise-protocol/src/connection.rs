@@ -23,7 +23,7 @@ mod memory;
 pub use memory::Pipe;
 #[cfg(target_arch = "wasm32")]
 #[allow(unsafe_code)]
-mod wasm_tcp;
+pub mod wasm_tcp;
 
 /// What a connection runs over.
 enum Stream {
