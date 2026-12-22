@@ -1739,18 +1739,95 @@ async function boot() {
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
     const WASM_GZ_HASH = '98215b280c88b9c1';
-    const WASM_CDN_URLS = []; // 体积降到 20MB 以下后自动启用 jsDelivr 不可变 tag 镜像
-    let wasmFetch = await fetchAssetFast('./out/sunrise_client_bg.wasm.gz', WASM_GZ_HASH, {
-      cdnUrls: WASM_CDN_URLS,
-      label: 'WASM 引擎',
-      onProgress: ({ loaded, total, mbps, source }) => {
-        const tag = source === 'cdn' ? 'CDN' : '直连';
-        const mb = (loaded / 1048576).toFixed(1);
-        const tot = total > 0 ? `/${(total / 1048576).toFixed(1)}` : '';
-        const pct = total > 0 ? Math.min(15, 8 + Math.round((loaded / total) * 7)) : 10;
-        setProgress(pct, `下载引擎（${tag} ${mb}${tot} MB · ${mbps.toFixed(1)} MB/s）…`);
-      },
-    });
+    const WASM_CDN_TAG = 'wasm-98215b280c88b9c1';
+    const WASM_PARTS = [
+      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: 'e2cfdf291f8dcbff', size: 12004481 },
+      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '3fd0db812326f8ee', size: 12004480 },
+    ];
+    async function fetchWasmGzStream(label = 'WASM 引擎') {
+      const isRemote = location.hostname.endsWith('github.io');
+      // 线上环境走 2×12MB 分片并行接入 jsDelivr 国内 CDN（单文件 <20MB 限制）并流式拼接，
+      // 每一片各自写入 Cache API，二次打开 0 字节秒开；任一分片异常自动回退整包直连。
+      if (isRemote && typeof ReadableStream !== 'undefined' && WASM_PARTS.length === 2) {
+        try {
+          const totalSize = WASM_PARTS.reduce((a, b) => a + b.size, 0);
+          const t0 = performance.now();
+          let loadedSum = 0;
+          let lastTick = 0;
+          const partLoaded = [0, 0];
+          const fetches = await Promise.all(WASM_PARTS.map((part, idx) => {
+            const rel = part.path.replace(/^\.\//, '');
+            const cdnUrls = [
+              `https://cdn.jsdelivr.net/gh/Gsjsjzhznsz/quartz-sunrise-26-3-web@${WASM_CDN_TAG}/${rel}`,
+              `https://fastly.jsdelivr.net/gh/Gsjsjzhznsz/quartz-sunrise-26-3-web@${WASM_CDN_TAG}/${rel}`,
+            ];
+            return fetchAssetFast(part.path, part.hash, {
+              cdnUrls,
+              label: `${label} 分片 ${idx + 1}/${WASM_PARTS.length}`,
+              onProgress: ({ loaded, source }) => {
+                partLoaded[idx] = loaded;
+                loadedSum = partLoaded[0] + partLoaded[1];
+                const now = performance.now();
+                if (now - lastTick >= 160 || loadedSum >= totalSize) {
+                  lastTick = now;
+                  const dt = Math.max(0.05, (now - t0) / 1000);
+                  const mbps = (loadedSum / 1048576) / dt;
+                  const tag = source === 'cdn' ? 'CDN' : '直连';
+                  const pct = Math.min(15, 8 + Math.round((loadedSum / totalSize) * 7));
+                  setProgress(pct, `下载引擎（${tag} ${(loadedSum / 1048576).toFixed(1)}/${(totalSize / 1048576).toFixed(1)} MB · ${mbps.toFixed(1)} MB/s）…`);
+                }
+              },
+            });
+          }));
+          if (fetches.every((f) => f && f.resp && f.resp.ok && f.resp.body)) {
+            const allCache = fetches.every((f) => f.source === 'cache');
+            const anyCdn = fetches.some((f) => f.source === 'cdn');
+            const bodies = fetches.map((f) => f.resp.body);
+            let curIdx = 0;
+            let reader = null;
+            const combined = new ReadableStream({
+              async pull(controller) {
+                while (curIdx < bodies.length) {
+                  if (!reader) reader = bodies[curIdx].getReader();
+                  const { done, value } = await reader.read();
+                  if (!done) {
+                    controller.enqueue(value);
+                    return;
+                  }
+                  reader.releaseLock();
+                  reader = null;
+                  curIdx++;
+                }
+                controller.close();
+              },
+              cancel(reason) {
+                try { reader?.cancel?.(reason); } catch {}
+                for (let i = curIdx; i < bodies.length; i++) {
+                  try { bodies[i].cancel?.(reason); } catch {}
+                }
+              },
+            });
+            return {
+              resp: new Response(combined, { status: 200, headers: { 'Content-Length': String(totalSize) } }),
+              source: allCache ? 'cache' : (anyCdn ? 'cdn' : 'origin'),
+            };
+          }
+        } catch (splitErr) {
+          console.warn('[壳] 分片 CDN 拉取失败，回退整包直连:', splitErr);
+        }
+      }
+      return await fetchAssetFast('./out/sunrise_client_bg.wasm.gz', WASM_GZ_HASH, {
+        label,
+        onProgress: ({ loaded, total, mbps, source }) => {
+          const tag = source === 'cdn' ? 'CDN' : '直连';
+          const mb = (loaded / 1048576).toFixed(1);
+          const tot = total > 0 ? `/${(total / 1048576).toFixed(1)}` : '';
+          const pct = total > 0 ? Math.min(15, 8 + Math.round((loaded / total) * 7)) : 10;
+          setProgress(pct, `下载引擎（${tag} ${mb}${tot} MB · ${mbps.toFixed(1)} MB/s）…`);
+        },
+      });
+    }
+    let wasmFetch = await fetchWasmGzStream('WASM 引擎');
     let wasmResp = wasmFetch.resp;
     let isCompressedGz = true;
     if (!wasmResp || !wasmResp.ok) {
@@ -1800,7 +1877,7 @@ async function boot() {
         module = null;
         totalBytes = 0;
         // 流已消费，重新从缓存/网络读取一次用于回退编译
-        const retryFetch = await fetchAssetFast('./out/sunrise_client_bg.wasm.gz', WASM_GZ_HASH, { label: 'WASM 引擎（回退）' });
+        const retryFetch = await fetchWasmGzStream('WASM 引擎（回退）');
         wasmResp = retryFetch.resp;
       }
     }
