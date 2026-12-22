@@ -20,6 +20,7 @@ pub struct AuthSession {
     pub name: String,
     pub uuid: u128,
     pub xuid: Option<String>,
+    pub auth_server: Option<String>,
     access_token: String,
 }
 impl std::fmt::Debug for AuthSession {
@@ -41,6 +42,7 @@ impl AuthSession {
             name: name.to_owned(),
             uuid,
             xuid: None,
+            auth_server: None,
             access_token: access_token.to_owned(),
         }
     }
@@ -63,13 +65,17 @@ impl AuthSession {
         let access_token = field("access_token")
             .filter(|t| !t.is_empty())
             .ok_or("the session has no access token")?;
-        if field("user_type").is_some_and(|t| t != "msa") {
-            return Err("the session is not a Microsoft account session".into());
+        if field("user_type").is_some_and(|t| !matches!(t, "msa" | "yggdrasil" | "mojang")) {
+            return Err("the session is not a supported account session".into());
         }
         Ok(Self {
             name: name.to_owned(),
             uuid,
             xuid: field("xuid").map(str::to_owned),
+            auth_server: field("auth_server")
+                .map(str::trim)
+                .filter(|u| !u.is_empty())
+                .map(|u| u.trim_end_matches('/').to_owned()),
             access_token: access_token.to_owned(),
         })
     }
@@ -219,8 +225,18 @@ pub fn join_server(session: &AuthSession, server_hash: &str) -> Result<(), JoinE
 }
 
 fn join_server_once(session: &AuthSession, server_hash: &str) -> Result<(), JoinError> {
-    let doc = discovery()?;
-    let url = endpoint(&doc, "session", "join").ok_or(JoinError::Unavailable)?;
+    let custom_ygg = session.auth_server.clone().or_else(|| {
+        std::env::var("SUNRISE_YGGDRASIL_URL")
+            .ok()
+            .map(|u| u.trim().trim_end_matches('/').to_owned())
+            .filter(|u| !u.is_empty())
+    });
+    let url = if let Some(base) = custom_ygg {
+        format!("{base}/sessionserver/session/minecraft/join")
+    } else {
+        let doc = discovery()?;
+        endpoint(&doc, "session", "join").ok_or(JoinError::Unavailable)?
+    };
     match agent()
         .post(&url)
         .set("Content-Type", "application/json; charset=utf-8")
