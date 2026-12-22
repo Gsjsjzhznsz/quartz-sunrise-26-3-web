@@ -370,9 +370,11 @@ export class WasmModInstance {
 /**
  * 动态链接并实例化单个 mod.wasm（与共享编译后的 stdModule 配对组成隔离的 dylink.0 组）。
  */
-export function instantiateWasmMod(stdModule, modBytes, meta, hostBridge) {
+export function instantiateWasmMod(stdModule, modBytesOrModule, meta, hostBridge) {
   const onLog = hostBridge?.onLog || (() => {});
-  const modModule = new WebAssembly.Module(modBytes);
+  const modModule = (modBytesOrModule instanceof WebAssembly.Module)
+    ? modBytesOrModule
+    : new WebAssembly.Module(modBytesOrModule);
   const stdDy = parseDylink0(stdModule);
   const modDy = parseDylink0(modModule);
 
@@ -614,6 +616,253 @@ export function instantiateWasmMod(stdModule, modBytes, meta, hostBridge) {
   return modRef;
 }
 
+
+export async function instantiateWasmModAsync(stdModule, modBytesOrModule, meta, hostBridge) {
+  const onLog = hostBridge?.onLog || (() => {});
+  const modModule = (modBytesOrModule instanceof WebAssembly.Module)
+    ? modBytesOrModule
+    : await WebAssembly.compile(modBytesOrModule);
+  const stdDy = parseDylink0(stdModule);
+  const modDy = parseDylink0(modModule);
+
+  // 布局：栈 [0..STACK_SIZE) → libstd 数据段 → mod 数据段 → 堆 [heapBase..heapEnd)
+  let memCursor = STACK_SIZE;
+  const stdMemBase = alignUp(memCursor, stdDy.memAlign);
+  memCursor = stdMemBase + stdDy.memSize;
+  const modMemBase = alignUp(memCursor, modDy.memAlign);
+  memCursor = modMemBase + modDy.memSize;
+  const heapBase = alignUp(memCursor, 4);
+
+  const initialBytes = heapBase + 4 * 1024 * 1024;
+  const initialPages = Math.max(64, Math.ceil(initialBytes / 65536));
+  const memory = new WebAssembly.Memory({ initial: initialPages, maximum: MAX_MEMORY_PAGES });
+
+  const stdTableBase = 1;
+  const modTableBase = stdTableBase + stdDy.tableSize;
+  const initialTable = Math.max(256, modTableBase + modDy.tableSize + 256);
+  const table = new WebAssembly.Table({
+    initial: initialTable,
+    maximum: MAX_TABLE_ELEMENTS,
+    element: 'anyfunc',
+  });
+  const stackPointer = new WebAssembly.Global({ value: 'i32', mutable: true }, STACK_SIZE);
+
+  // GOT.mem 符号表（支持精确名与归一化 Rust v0 名回退）
+  const gotMem = new Map();
+  const gotMemNorm = new Map();
+  function getGotMem(name) {
+    if (gotMem.has(name)) return gotMem.get(name);
+    const norm = normalizeRustV0(name);
+    if (gotMemNorm.has(norm)) return gotMemNorm.get(norm);
+    const g = new WebAssembly.Global({ value: 'i32', mutable: true }, 0);
+    gotMem.set(name, g);
+    gotMemNorm.set(norm, g);
+    return g;
+  }
+
+  getGotMem('__heap_base').value = heapBase;
+  getGotMem('__data_end').value = heapBase;
+  getGotMem('__heap_end').value = initialPages * 65536;
+
+  // 1) 实例化 libstd.so (horizon-wasm-std.wasm)
+  const stdImports = {
+    env: {
+      memory,
+      __indirect_function_table: table,
+      __stack_pointer: stackPointer,
+      __memory_base: new WebAssembly.Global({ value: 'i32', mutable: false }, stdMemBase),
+      __table_base: new WebAssembly.Global({ value: 'i32', mutable: false }, stdTableBase),
+    },
+    'GOT.mem': {
+      __heap_base: getGotMem('__heap_base'),
+      __heap_end: getGotMem('__heap_end'),
+    },
+  };
+  const stdInstance = await WebAssembly.instantiate(stdModule, stdImports);
+
+  // 2) 从 libstd.so 导出填充 env 与 GOT.mem 符号表
+  const envSyms = new Map();
+  const envNorm = new Map();
+  envSyms.set('memory', memory);
+  envSyms.set('__indirect_function_table', table);
+  envSyms.set('__stack_pointer', stackPointer);
+  envSyms.set('__memory_base', new WebAssembly.Global({ value: 'i32', mutable: false }, modMemBase));
+  envSyms.set('__table_base', new WebAssembly.Global({ value: 'i32', mutable: false }, modTableBase));
+
+  let nextFuncSlot = modTableBase + modDy.tableSize;
+  const funcSlotCache = new Map();
+  function internFunc(fn) {
+    if (funcSlotCache.has(fn)) return funcSlotCache.get(fn);
+    const slot = nextFuncSlot++;
+    if (slot >= table.length) {
+      table.grow(Math.max(64, slot - table.length + 1));
+    }
+    table.set(slot, fn);
+    funcSlotCache.set(fn, slot);
+    return slot;
+  }
+
+  for (const [name, exp] of Object.entries(stdInstance.exports)) {
+    const norm = normalizeRustV0(name);
+    if (typeof exp === 'function') {
+      envSyms.set(name, exp);
+      if (!envNorm.has(norm)) envNorm.set(norm, exp);
+    } else if (exp instanceof WebAssembly.Global) {
+      const addr = stdMemBase + exp.value;
+      const g = getGotMem(name);
+      g.value = addr;
+      if (name === 'sunrise_group_state') getGotMem('horizon_group_state').value = addr;
+      if (name === 'horizon_group_state') getGotMem('sunrise_group_state').value = addr;
+    }
+  }
+
+  // 3) 构建 mod.wasm 导入表（同时兼容 Horizon ABI v1 与 Sunrise Named ABI v2）
+  const modImports = {};
+  const missing = [];
+  let abiKind = 'horizon-v1';
+  let pendingReply = new Uint8Array(0);
+  let modRef = null;
+
+  const ensureModObj = (m) => (modImports[m] || (modImports[m] = {}));
+
+  for (const imp of WebAssembly.Module.imports(modModule)) {
+    if (imp.module === 'env') {
+      const val = envSyms.get(imp.name) ?? envNorm.get(normalizeRustV0(imp.name));
+      if (val !== undefined) {
+        ensureModObj('env')[imp.name] = val;
+      } else {
+        missing.push(`env.${imp.name}`);
+      }
+    } else if (imp.module === 'GOT.mem') {
+      ensureModObj('GOT.mem')[imp.name] = getGotMem(imp.name);
+    } else if (imp.module === 'GOT.func') {
+      const fn = envSyms.get(imp.name) ?? envNorm.get(normalizeRustV0(imp.name));
+      if (typeof fn === 'function') {
+        ensureModObj('GOT.func')[imp.name] = new WebAssembly.Global(
+          { value: 'i32', mutable: true },
+          internFunc(fn)
+        );
+      } else {
+        missing.push(`GOT.func.${imp.name}`);
+      }
+    } else if (imp.module === 'horizon' || imp.module === 'sunrise') {
+      const target = ensureModObj(imp.module);
+      if (imp.name === 'host') {
+        // Horizon ABI v1: host(op: i32, ptr: i32, len: i32, out: i32, cap: i32) -> i32
+        abiKind = 'horizon-v1';
+        target.host = (op, ptr, len, out, cap) => {
+          if (modRef) modRef.hostCallCount++;
+          const req = len > 0 ? new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0).slice() : new Uint8Array(0);
+          const reply = hostBridge?.handleHorizonHost
+            ? hostBridge.handleHorizonHost(meta.id, op | 0, req)
+            : new Uint8Array(0);
+          if (!reply || reply.byteLength === 0) return 0;
+          if (reply.byteLength <= (cap >>> 0)) {
+            new Uint8Array(memory.buffer, out >>> 0, reply.byteLength).set(reply);
+            return reply.byteLength;
+          }
+          pendingReply = reply;
+          return reply.byteLength;
+        };
+      } else if (imp.name === 'host_reply') {
+        target.host_reply = (out) => {
+          const n = pendingReply.byteLength;
+          if (n > 0) {
+            new Uint8Array(memory.buffer, out >>> 0, n).set(pendingReply);
+          }
+          pendingReply = new Uint8Array(0);
+        };
+      } else if (imp.name.startsWith('export:') || imp.name.startsWith('point:')) {
+        // Sunrise Named ABI v2 标记导出项：空函数
+        abiKind = 'sunrise-v2';
+        target[imp.name] = () => {};
+      } else if (imp.name.includes(':log#') || imp.name === 'log') {
+        abiKind = 'sunrise-v2';
+        target[imp.name] = (ptr, len) => {
+          if (len > 0) {
+            const msg = new TextDecoder('utf-8', { fatal: false }).decode(
+              new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0)
+            );
+            onLog(`[mod:${meta.id}] ${msg}`);
+          }
+          return 0;
+        };
+      } else if (imp.name.includes(':release#') || imp.name === 'release') {
+        abiKind = 'sunrise-v2';
+        target[imp.name] = () => 0;
+      } else {
+        // Sunrise Named ABI v2 命名宿主调用: (ptr, len, out, cap) -> len
+        abiKind = 'sunrise-v2';
+        const callName = imp.name;
+        target[callName] = (ptr, len, out, cap) => {
+          if (modRef) modRef.hostCallCount++;
+          const req = len > 0 ? new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0).slice() : new Uint8Array(0);
+          const reply = hostBridge?.handleSunriseHost
+            ? hostBridge.handleSunriseHost(meta.id, callName, req)
+            : new Uint8Array(0);
+          if (!reply || reply.byteLength === 0) return 0;
+          if (reply.byteLength <= (cap >>> 0)) {
+            new Uint8Array(memory.buffer, out >>> 0, reply.byteLength).set(reply);
+            return reply.byteLength;
+          }
+          pendingReply = reply;
+          return reply.byteLength;
+        };
+      }
+    } else {
+      missing.push(`${imp.module}.${imp.name}`);
+    }
+  }
+
+  if (missing.length > 0) {
+    throw new Error(`未解析的 WASM 导入符号 (${missing.length}): ${missing.slice(0, 6).join(', ')}`);
+  }
+
+  // 4) 实例化 mod.wasm 并按 dylink.0 规范顺序执行启动钩子
+  const modInstance = await WebAssembly.instantiate(modModule, modImports);
+  for (const initHook of ['__wasm_start', '__wasm_apply_data_relocs', '__wasm_call_ctors']) {
+    if (typeof stdInstance.exports[initHook] === 'function') stdInstance.exports[initHook]();
+    if (typeof modInstance.exports[initHook] === 'function') modInstance.exports[initHook]();
+  }
+
+  // 5) 探测 ABI 版本与布局指纹
+  let abiVersion = 0;
+  let layoutHash = '';
+  try {
+    if (typeof modInstance.exports.horizon_mod_abi === 'function') {
+      abiVersion = modInstance.exports.horizon_mod_abi() >>> 0;
+    }
+    if (typeof modInstance.exports.horizon_layout === 'function') {
+      const h = BigInt.asUintN(64, modInstance.exports.horizon_layout());
+      layoutHash = h.toString(16).padStart(16, '0');
+    }
+  } catch (e) {
+    onLog(`[wasm-mods] ${meta.id} ABI 探测警告：${e.message || e}`);
+  }
+
+  const hooks = extractExportedHooks(modModule);
+  modRef = new WasmModInstance({
+    id: meta.id,
+    name: meta.name,
+    version: meta.version,
+    format: meta.format,
+    side: meta.side,
+    fileName: meta.fileName,
+    abiKind,
+    abiVersion,
+    layoutHash,
+    memory,
+    table,
+    stdInstance,
+    modInstance,
+    hooks,
+    usesCount: meta.usesCount || 0,
+    memBytes: memory.buffer.byteLength,
+    onLog,
+  });
+  return modRef;
+}
+
 // ─── 5. 浏览器运行时管理器（供 main.js / sr-host.js / ui.js 调用）────────────
 
 class WasmModManager {
@@ -644,7 +893,7 @@ class WasmModManager {
         if (!res.ok) throw new Error(`下载 WASM 标准库失败 (${res.status})`);
         const gz = new Uint8Array(await res.arrayBuffer());
         const wasmBytes = stdUrl.endsWith('.gz') ? await decompressStream(gz, 'gzip') : gz;
-        return new WebAssembly.Module(wasmBytes);
+        return await WebAssembly.compile(wasmBytes);
       })();
     }
     return this._stdModulePromise;
@@ -720,7 +969,7 @@ class WasmModManager {
     const failed = [];
     for (const { meta, wasmBytes } of candidates) {
       try {
-        const inst = instantiateWasmMod(stdModule, wasmBytes, meta, hostBridge);
+        const inst = await instantiateWasmModAsync(stdModule, wasmBytes, meta, hostBridge);
         if (inst.abiKind === 'horizon-v1') {
           const subBytes = inst.callHook(0, new Uint8Array(0));
           const { names, ids } = decodeHorizonSubscriptions(subBytes);
@@ -731,6 +980,7 @@ class WasmModManager {
         if (!this._workerBundle) this._workerBundle = { stdModule, mods: [] };
         this._workerBundle.mods.push({
           meta,
+          modModule: inst.modModule,
           wasmBytes,
           abiKind: inst.abiKind,
           hooks: inst.hooks.slice(),
@@ -852,7 +1102,7 @@ class WasmModManager {
     };
     for (const entry of mods) {
       try {
-        const inst = instantiateWasmMod(stdModule, entry.wasmBytes, entry.meta, hostBridge);
+        const inst = instantiateWasmMod(stdModule, entry.modModule || entry.wasmBytes, entry.meta, hostBridge);
         inst.abiKind = entry.abiKind || inst.abiKind;
         if (Array.isArray(entry.hooks) && entry.hooks.length) inst.hooks = entry.hooks.slice();
         inst.horizonHooks = new Set(Array.isArray(entry.horizonHooks) ? entry.horizonHooks : [1]);

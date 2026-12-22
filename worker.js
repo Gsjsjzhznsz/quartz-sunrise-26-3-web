@@ -10,7 +10,7 @@ import {
   sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply,
   sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close,
 } from './sr-host.js?v=9682b4774a5e32ea';
-import { wasmModManager } from './sr-wasm-mods.js?v=330a82ffb3aae21e';
+import { wasmModManager } from './sr-wasm-mods.js?v=b390965ba6f86c3c';
 
 let ctrl = null;
 let spawnPort = null;
