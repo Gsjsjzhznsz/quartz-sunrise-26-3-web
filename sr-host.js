@@ -1,7 +1,7 @@
 // sr 导入模块实现（由 main.js 注入运行时上下文；glue 通过 import map 引用本模块）。
 'use strict';
 
-import { srTcpConnect, srTcpRead, srTcpWrite, srTcpClose } from './sr-net-ipc.js?v=b221eba01619c07c';
+import { srTcpConnect, srTcpRead, srTcpWrite, srTcpClose, srLanOpen, srLanAccept, srLanClose } from './sr-net-ipc.js?v=068c46c71ef66efa';
 
 const ctx = {
   memory: null,
@@ -137,4 +137,16 @@ export function sr_tcp_write(handle, dataPtr, dataLen) {
 
 export function sr_tcp_close(handle) {
   srTcpClose(ctx.netSab, ctx.netPort, handle);
+}
+
+export function sr_lan_open(port) {
+  return srLanOpen(ctx.netSab, ctx.netPort, port);
+}
+
+export function sr_lan_accept(timeoutMs) {
+  return srLanAccept(ctx.netSab, timeoutMs);
+}
+
+export function sr_lan_close() {
+  srLanClose(ctx.netSab, ctx.netPort);
 }

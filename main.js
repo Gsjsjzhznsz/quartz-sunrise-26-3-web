@@ -12,7 +12,7 @@ Error.stackTraceLimit = 100;
 
 import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close } from './sr-host.js?v=9682b4774a5e32ea';
 import { wasmModManager } from './sr-wasm-mods.js?v=330a82ffb3aae21e';
-import { createNetSab } from './sr-net-ipc.js?v=b221eba01619c07c';
+import { createNetSab } from './sr-net-ipc.js?v=068c46c71ef66efa';
 import { CrashGuardian } from './crash-guardian.js?v=90f477077a9bf2d1';
 import * as glue from './out/sunrise_client.js?v=e62abf2a463dc147';
 
@@ -48,18 +48,35 @@ function initNetRelayWorker() {
         for (const fn of netStatusListeners) { try { fn(m); } catch {} }
       } else if (m.type === 'log') {
         try { if (typeof logLine === 'function') logLine(m.text); else console.log(m.text); } catch {}
+      } else if (m.type === 'terracotta-status' || m.type === 'terracotta-log') {
+        if (m.type === 'terracotta-status') window.__SR_TC_STATUS = m;
+        try { window.dispatchEvent(new CustomEvent('sr-terracotta-event', { detail: m })); } catch {}
       }
     };
     netWorker.onerror = (e) => {
       console.warn('[壳·联机] net-worker 异常:', e && e.message);
     };
+    let savedTcUrl = '', savedTcToken = '';
+    try {
+      savedTcUrl = localStorage.getItem('sr_tc_bridge_url_v1') || '';
+      savedTcToken = localStorage.getItem('sr_tc_bridge_token_v1') || '';
+    } catch {}
     netWorker.postMessage({
       type: 'init',
       netSab,
       customUrl: savedCustom,
       pinnedUrl: savedPinned,
+      tcBridgeUrl: savedTcUrl,
+      tcBridgeToken: savedTcToken,
       autoBench: true,
     });
+    window.SRTerracottaNet = {
+      setConfig(url, token) {
+        try { localStorage.setItem('sr_tc_bridge_url_v1', String(url || '').trim()); localStorage.setItem('sr_tc_bridge_token_v1', String(token || '').trim()); } catch {}
+        netWorker?.postMessage({ type: 'set-terracotta-bridge', url: String(url || '').trim(), token: String(token || '').trim() });
+      },
+      closeHost() { netWorker?.postMessage({ type: 'lan-close' }); },
+    };
   } catch (e) {
     console.warn('[壳·联机] 无法启动 net-worker:', e);
   }

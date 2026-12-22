@@ -9,7 +9,19 @@ export const NET_TX_CAP = 65536;
 export const NET_RX_MASK = NET_RX_CAP - 1;
 export const NET_TX_MASK = NET_TX_CAP - 1;
 export const NET_SLOT_STRIDE = NET_HDR_BYTES + NET_RX_CAP + NET_TX_CAP;
-export const NET_SAB_BYTES = NET_SLOT_COUNT * NET_SLOT_STRIDE;
+export const LAN_CTRL_OFFSET = NET_SLOT_COUNT * NET_SLOT_STRIDE;
+export const LAN_CTRL_BYTES = 256;
+export const NET_SAB_BYTES = LAN_CTRL_OFFSET + LAN_CTRL_BYTES;
+
+export const LAN_IDX_STATE = 0;      // 0=closed, 1=opening, 2=open, 3=error
+export const LAN_IDX_PORT = 1;       // >0 assigned port, <0 error code
+export const LAN_IDX_OPEN_ACK = 2;   // Atomics.wait target for srLanOpen
+export const LAN_IDX_ACC_HEAD = 3;
+export const LAN_IDX_ACC_TAIL = 4;
+export const LAN_IDX_ACC_NOTIFY = 5;
+export const LAN_RING_BASE = 8;
+export const LAN_RING_CAP = 32;
+export const LAN_RING_MASK = LAN_RING_CAP - 1;
 
 export const IDX_STATE = 0;
 export const IDX_ERR = 1;
@@ -254,5 +266,70 @@ export function srTcpClose(netSab, netPort, handle) {
   Atomics.notify(hdr, IDX_RX_NOTIFY);
   if (netPort) {
     try { ch.postMessage({ type: 'close', slot }); } catch {}
+  }
+}
+
+export function lanViews(sab) {
+  return new Int32Array(sab, LAN_CTRL_OFFSET, 64);
+}
+
+export function srLanOpen(netSab, netPort, port) {
+  const ch = getNetChannel(netPort);
+  if (!netSab || !ch) return -1;
+  const lv = lanViews(netSab);
+  Atomics.store(lv, LAN_IDX_STATE, 1);
+  Atomics.store(lv, LAN_IDX_PORT, (port | 0) & 0xffff);
+  Atomics.store(lv, LAN_IDX_OPEN_ACK, 0);
+  Atomics.store(lv, LAN_IDX_ACC_HEAD, 0);
+  Atomics.store(lv, LAN_IDX_ACC_TAIL, 0);
+  Atomics.store(lv, LAN_IDX_ACC_NOTIFY, 0);
+  try { ch.postMessage({ type: 'lan-open', port: (port | 0) & 0xffff }); } catch { return -3; }
+
+  const deadline = performance.now() + 18000;
+  while (Atomics.load(lv, LAN_IDX_OPEN_ACK) === 0) {
+    const rem = Math.max(1, Math.min(250, (deadline - performance.now()) | 0));
+    if (performance.now() >= deadline) {
+      Atomics.store(lv, LAN_IDX_STATE, 3);
+      return -2;
+    }
+    try { Atomics.wait(lv, LAN_IDX_OPEN_ACK, 0, rem); } catch { break; }
+  }
+  const st = Atomics.load(lv, LAN_IDX_STATE);
+  const res = Atomics.load(lv, LAN_IDX_PORT);
+  return st === 2 && res > 0 ? res : (res < 0 ? res : -3);
+}
+
+export function srLanAccept(netSab, timeoutMs) {
+  if (!netSab) return -1;
+  const lv = lanViews(netSab);
+  const deadline = performance.now() + Math.max(1, timeoutMs >>> 0);
+  for (;;) {
+    const head = Atomics.load(lv, LAN_IDX_ACC_HEAD) >>> 0;
+    const tail = Atomics.load(lv, LAN_IDX_ACC_TAIL) >>> 0;
+    if (head !== tail) {
+      const handle = Atomics.load(lv, LAN_RING_BASE + (head & LAN_RING_MASK));
+      Atomics.store(lv, LAN_IDX_ACC_HEAD, (head + 1) | 0);
+      return handle;
+    }
+    const st = Atomics.load(lv, LAN_IDX_STATE);
+    if (st !== 2) return -1;
+    const now = performance.now();
+    if (now >= deadline) return 0;
+    const snap = Atomics.load(lv, LAN_IDX_ACC_NOTIFY);
+    const rem = Math.max(1, Math.min(100, (deadline - now) | 0));
+    try { Atomics.wait(lv, LAN_IDX_ACC_NOTIFY, snap, rem); } catch { return 0; }
+  }
+}
+
+export function srLanClose(netSab, netPort) {
+  const ch = getNetChannel(netPort);
+  if (netSab) {
+    const lv = lanViews(netSab);
+    Atomics.store(lv, LAN_IDX_STATE, 0);
+    Atomics.add(lv, LAN_IDX_ACC_NOTIFY, 1);
+    Atomics.notify(lv, LAN_IDX_ACC_NOTIFY);
+  }
+  if (ch) {
+    try { ch.postMessage({ type: 'lan-close' }); } catch {}
   }
 }

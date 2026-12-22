@@ -6,8 +6,10 @@ import {
   IDX_STATE, IDX_ERR, IDX_REQ_ACK, IDX_PORT, IDX_TIMEOUT, IDX_HOST_LEN,
   IDX_RX_HEAD, IDX_RX_TAIL, IDX_TX_HEAD, IDX_TX_TAIL, IDX_RX_NOTIFY,
   ST_FREE, ST_CONNECTING, ST_OPEN, ST_EOF, ST_ERROR, ST_CLOSED,
-  slotViews,
-} from './sr-net-ipc.js?v=cc0e015dda3762ac';
+  LAN_IDX_STATE, LAN_IDX_PORT, LAN_IDX_OPEN_ACK, LAN_IDX_ACC_HEAD, LAN_IDX_ACC_TAIL, LAN_IDX_ACC_NOTIFY,
+  LAN_RING_BASE, LAN_RING_CAP, LAN_RING_MASK,
+  slotViews, lanViews,
+} from './sr-net-ipc.js?v=068c46c71ef66efa';
 
 export const DEFAULT_WISP_NODES = [
   { id: 'mercury',      name: 'MercuryWorkshop 官方',  region: 'Global', url: 'wss://wisp.mercurywork.shop/' },
@@ -439,7 +441,9 @@ function handleWispPacket(type, sid, buf) {
 }
 
 function drainSlotTx(slot) {
-  if (!netSab || !wispReady || !wispWs || wispWs.readyState !== WebSocket.OPEN) return;
+  if (!netSab) return;
+  if (tcSlotToId.has(slot)) { drainTcSlotTx(slot); return; }
+  if (!wispReady || !wispWs || wispWs.readyState !== WebSocket.OPEN) return;
   const sid = slotToStream.get(slot);
   if (!sid) return;
   const st = streamsById.get(sid);
@@ -502,6 +506,7 @@ async function handleSlotConnect(slot) {
 
 function handleSlotClose(slot) {
   if (!netSab || slot < 0 || slot >= NET_SLOT_COUNT) return;
+  if (tcSlotToId.has(slot)) { handleTcSlotClose(slot); return; }
   const sid = slotToStream.get(slot);
   if (sid) {
     slotToStream.delete(slot);
@@ -523,6 +528,8 @@ function bindPort(port) {
     if (m.type === 'connect') handleSlotConnect(m.slot);
     else if (m.type === 'tx') drainSlotTx(m.slot);
     else if (m.type === 'close') handleSlotClose(m.slot);
+    else if (m.type === 'lan-open') handleLanOpen(m.port);
+    else if (m.type === 'lan-close') handleLanClose();
     else if (m.type === 'add-port' && m.port) bindPort(m.port);
   };
 }
@@ -536,6 +543,8 @@ if (typeof BroadcastChannel !== 'undefined') {
       if (m.type === 'connect') handleSlotConnect(m.slot);
       else if (m.type === 'tx') drainSlotTx(m.slot);
       else if (m.type === 'close') handleSlotClose(m.slot);
+    else if (m.type === 'lan-open') handleLanOpen(m.port);
+    else if (m.type === 'lan-close') handleLanClose();
     };
   } catch {}
 }
@@ -547,6 +556,8 @@ self.onmessage = (e) => {
     netSab = m.netSab || null;
     if (m.customUrl) customUrl = String(m.customUrl).trim();
     if (m.pinnedUrl) pinnedUrl = String(m.pinnedUrl).trim();
+    if (m.tcBridgeUrl) tcBridgeUrl = String(m.tcBridgeUrl).trim();
+    if (m.tcBridgeToken) tcBridgeToken = String(m.tcBridgeToken).trim();
     if (m.port) bindPort(m.port);
     emitStatus();
     if (m.autoBench !== false) runBenchmark();
@@ -579,5 +590,262 @@ self.onmessage = (e) => {
     drainSlotTx(m.slot);
   } else if (m.type === 'close') {
     handleSlotClose(m.slot);
+  } else if (m.type === 'lan-open') {
+    handleLanOpen(m.port);
+  } else if (m.type === 'lan-close') {
+    handleLanClose();
+  } else if (m.type === 'set-terracotta-bridge') {
+    tcBridgeUrl = String(m.url || '').trim();
+    tcBridgeToken = String(m.token || '').trim();
+    emitTcStatus();
   }
 };
+
+// ─── 陶瓦联机（Terracotta）WebSocket 反向隧道多路复用器 ──────────────────────
+const TC_OP_DATA = 0x02;
+let tcBridgeUrl = '';
+let tcBridgeToken = '';
+let tcWs = null;
+let tcState = { state: 'idle', code: '', port: 0, directAddr: '', terracotta: false, note: '', guests: 0 };
+const tcStreamsById = new Map(); // streamId -> slot
+const tcSlotToId = new Map();    // slot -> streamId
+
+function emitTcStatus() {
+  try {
+    self.postMessage({ type: 'terracotta-status', ...tcState, guests: tcStreamsById.size, bridgeUrl: tcBridgeUrl });
+  } catch {}
+}
+
+function emitTcLog(line) {
+  try { self.postMessage({ type: 'terracotta-log', line: String(line || '') }); } catch {}
+}
+
+function finishLanOpen(ok, portOrErr) {
+  if (!netSab) return;
+  const lv = lanViews(netSab);
+  Atomics.store(lv, LAN_IDX_PORT, portOrErr | 0);
+  Atomics.store(lv, LAN_IDX_STATE, ok ? 2 : 3);
+  Atomics.store(lv, LAN_IDX_OPEN_ACK, 1);
+  Atomics.notify(lv, LAN_IDX_OPEN_ACK);
+}
+
+function pushAcceptedHandle(handle) {
+  if (!netSab) return false;
+  const lv = lanViews(netSab);
+  const head = Atomics.load(lv, LAN_IDX_ACC_HEAD) >>> 0;
+  const tail = Atomics.load(lv, LAN_IDX_ACC_TAIL) >>> 0;
+  if (((tail - head) >>> 0) >= LAN_RING_CAP - 1) return false;
+  Atomics.store(lv, LAN_RING_BASE + (tail & LAN_RING_MASK), handle | 0);
+  Atomics.store(lv, LAN_IDX_ACC_TAIL, (tail + 1) | 0);
+  Atomics.add(lv, LAN_IDX_ACC_NOTIFY, 1);
+  Atomics.notify(lv, LAN_IDX_ACC_NOTIFY);
+  return true;
+}
+
+function claimFreeSlotForTc() {
+  if (!netSab) return -1;
+  for (let i = 0; i < NET_SLOT_COUNT; i++) {
+    const v = slotViews(netSab, i);
+    if (Atomics.compareExchange(v.hdr, IDX_STATE, ST_FREE, ST_OPEN) === ST_FREE) {
+      Atomics.store(v.hdr, IDX_ERR, 0);
+      Atomics.store(v.hdr, IDX_RX_HEAD, 0);
+      Atomics.store(v.hdr, IDX_RX_TAIL, 0);
+      Atomics.store(v.hdr, IDX_TX_HEAD, 0);
+      Atomics.store(v.hdr, IDX_TX_TAIL, 0);
+      Atomics.store(v.hdr, IDX_RX_NOTIFY, 0);
+      return i;
+    }
+  }
+  return -1;
+}
+
+function packTcData(streamId, chunk) {
+  const out = new Uint8Array(5 + chunk.byteLength);
+  out[0] = TC_OP_DATA;
+  const dv = new DataView(out.buffer);
+  dv.setUint32(1, streamId >>> 0, false);
+  out.set(chunk, 5);
+  return out;
+}
+
+function drainTcSlotTx(slot) {
+  if (!netSab || !tcWs || tcWs.readyState !== WebSocket.OPEN) return;
+  const sid = tcSlotToId.get(slot);
+  if (sid == null) return;
+  const { hdr, tx } = slotViews(netSab, slot);
+  for (;;) {
+    const head = Atomics.load(hdr, IDX_TX_HEAD) >>> 0;
+    const tail = Atomics.load(hdr, IDX_TX_TAIL) >>> 0;
+    const avail = (tail - head) >>> 0;
+    if (avail === 0) break;
+    const chunk = Math.min(avail, 32768);
+    const out = new Uint8Array(chunk);
+    const start = head & NET_TX_MASK;
+    const first = Math.min(chunk, NET_TX_CAP - start);
+    out.set(tx.subarray(start, start + first), 0);
+    if (chunk > first) out.set(tx.subarray(0, chunk - first), first);
+    Atomics.store(hdr, IDX_TX_HEAD, (head + chunk) | 0);
+    Atomics.notify(hdr, IDX_TX_HEAD);
+    try { tcWs.send(packTcData(sid, out)); } catch { break; }
+  }
+}
+
+function handleTcSlotClose(slot) {
+  const sid = tcSlotToId.get(slot);
+  if (sid != null) {
+    tcSlotToId.delete(slot);
+    tcStreamsById.delete(sid);
+    if (tcWs && tcWs.readyState === WebSocket.OPEN) {
+      try { tcWs.send(JSON.stringify({ type: 'conn_close', streamId: sid })); } catch {}
+    }
+    emitTcStatus();
+  }
+  if (netSab) {
+    const { hdr } = slotViews(netSab, slot);
+    Atomics.store(hdr, IDX_STATE, ST_FREE);
+    Atomics.add(hdr, IDX_RX_NOTIFY, 1);
+    Atomics.notify(hdr, IDX_RX_NOTIFY);
+  }
+}
+
+function cleanupTcHost(reason = '') {
+  for (const [sid, slot] of tcStreamsById) {
+    tcSlotToId.delete(slot);
+    failSlot(slot, ST_EOF, 0);
+  }
+  tcStreamsById.clear();
+  if (tcWs) {
+    try { tcWs.close(); } catch {}
+    tcWs = null;
+  }
+  if (netSab) {
+    const lv = lanViews(netSab);
+    Atomics.store(lv, LAN_IDX_STATE, 0);
+    Atomics.add(lv, LAN_IDX_ACC_NOTIFY, 1);
+    Atomics.notify(lv, LAN_IDX_ACC_NOTIFY);
+  }
+  tcState = { state: 'idle', code: '', port: 0, directAddr: '', terracotta: false, note: reason, guests: 0 };
+  emitTcStatus();
+}
+
+function handleLanClose() {
+  if (tcWs && tcWs.readyState === WebSocket.OPEN) {
+    try { tcWs.send(JSON.stringify({ type: 'host_close' })); } catch {}
+  }
+  cleanupTcHost('房间已关闭');
+  log('陶瓦联机房间已关闭');
+}
+
+function handleLanOpen(requestedPort) {
+  if (!tcBridgeUrl || !/^wss?:\/\//i.test(tcBridgeUrl)) {
+    tcState = { state: 'error', code: '', port: 0, directAddr: '', terracotta: false, note: '请先在「陶瓦联机」页面配置桥接 WebSocket 地址', guests: 0 };
+    emitTcStatus();
+    finishLanOpen(false, -1);
+    return;
+  }
+  cleanupTcHost('');
+  tcState = { state: 'opening', code: '', port: 0, directAddr: '', terracotta: false, note: '正在连接陶瓦桥接服务…', guests: 0 };
+  emitTcStatus();
+
+  let wsUrl = tcBridgeUrl;
+  if (tcBridgeToken) {
+    wsUrl += (wsUrl.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(tcBridgeToken);
+  }
+  let openResolved = false;
+  try {
+    const ws = new WebSocket(wsUrl);
+    ws.binaryType = 'arraybuffer';
+    tcWs = ws;
+
+    ws.onopen = () => {
+      emitTcLog(`[桥接] 已连接 ${tcBridgeUrl}，正在申请陶瓦房间…`);
+      ws.send(JSON.stringify({ type: 'host_open', port: requestedPort || 0 }));
+    };
+
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch { return; }
+        if (msg.type === 'host_ready') {
+          tcState = {
+            state: 'open',
+            code: msg.code || '',
+            port: Number(msg.port) || 25565,
+            directAddr: msg.directAddr || '',
+            terracotta: Boolean(msg.terracotta),
+            note: msg.note || '',
+            guests: tcStreamsById.size,
+          };
+          emitTcStatus();
+          log(`陶瓦局域网已公开：端口=${tcState.port}${tcState.code ? ` 联机码=${tcState.code}` : ''}`);
+          if (!openResolved) {
+            openResolved = true;
+            finishLanOpen(true, tcState.port);
+          }
+        } else if (msg.type === 'host_error') {
+          tcState = { state: 'error', code: '', port: 0, directAddr: '', terracotta: false, note: msg.error || '开房失败', guests: 0 };
+          emitTcStatus();
+          if (!openResolved) { openResolved = true; finishLanOpen(false, -3); }
+        } else if (msg.type === 'terracotta_log') {
+          emitTcLog(msg.line);
+          const m = String(msg.line || '').match(/([A-Z0-9]\/[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})/);
+          if (m && !tcState.code) {
+            tcState.code = m[1];
+            emitTcStatus();
+          }
+        } else if (msg.type === 'conn_open') {
+          const slot = claimFreeSlotForTc();
+          if (slot < 0) {
+            try { ws.send(JSON.stringify({ type: 'conn_close', streamId: msg.streamId })); } catch {}
+            return;
+          }
+          tcStreamsById.set(msg.streamId, slot);
+          tcSlotToId.set(slot, msg.streamId);
+          if (!pushAcceptedHandle(slot + 1)) {
+            handleTcSlotClose(slot);
+            return;
+          }
+          emitTcLog(`[房客] 新连接 #${msg.streamId} (${msg.peer || 'terracotta'})`);
+          emitTcStatus();
+        } else if (msg.type === 'conn_close') {
+          const slot = tcStreamsById.get(msg.streamId);
+          if (slot != null) {
+            tcStreamsById.delete(msg.streamId);
+            tcSlotToId.delete(slot);
+            failSlot(slot, ST_EOF, 0);
+            emitTcStatus();
+          }
+        }
+      } else if (ev.data instanceof ArrayBuffer) {
+        const u8 = new Uint8Array(ev.data);
+        if (u8.byteLength < 5 || u8[0] !== TC_OP_DATA) return;
+        const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+        const sid = dv.getUint32(1, false);
+        const slot = tcStreamsById.get(sid);
+        if (slot != null) writeRxToSlot(slot, u8.subarray(5));
+      }
+    };
+
+    ws.onerror = () => {
+      emitTcLog('[桥接] WebSocket 连接出错');
+      if (!openResolved) {
+        openResolved = true;
+        tcState = { state: 'error', code: '', port: 0, directAddr: '', terracotta: false, note: '无法连接到陶瓦桥接服务', guests: 0 };
+        emitTcStatus();
+        finishLanOpen(false, -3);
+      }
+    };
+
+    ws.onclose = () => {
+      if (tcWs === ws) {
+        if (!openResolved) { openResolved = true; finishLanOpen(false, -3); }
+        cleanupTcHost('桥接连接已断开');
+      }
+    };
+  } catch (e) {
+    if (!openResolved) { openResolved = true; finishLanOpen(false, -3); }
+    tcState = { state: 'error', code: '', port: 0, directAddr: '', terracotta: false, note: String((e && e.message) || e), guests: 0 };
+    emitTcStatus();
+  }
+}
+

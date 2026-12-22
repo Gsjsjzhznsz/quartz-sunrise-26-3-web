@@ -157,6 +157,11 @@
           <span>存档管理</span>
           <span class="qz-nav-badge" id="nav-saves-count">0</span>
         </button>
+        <button class="qz-nav-item" data-qz-page="terracotta" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <span>陶瓦联机</span>
+          <span class="qz-nav-badge" id="nav-tc-badge">桥接</span>
+        </button>
         <button class="qz-nav-item" data-qz-page="settings" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
           <span data-i18n="nav.settings">高级设置</span>
@@ -437,6 +442,60 @@
         </div>
       </section>
 
+      <section class="qz-page" id="qz-page-terracotta">
+        <div class="qz-page-head">
+          <div>
+            <h2>陶瓦联机（Terracotta 互通桥接）</h2>
+            <div class="qz-muted">通过 WebSocket 反向隧道对接 Terracotta（EasyTier + Scaffolding），在浏览器内点「对局域网开放」即可生成标准联机码供 HMCL / PCL / 陶瓦加入</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span class="qz-badge dim" id="tc-status-badge">未开房</span>
+            <button class="qz-btn sm danger" id="tc-close-host-btn" type="button" disabled>关闭当前房间</button>
+          </div>
+        </div>
+
+        <div class="qz-card" style="padding:14px 16px;margin-bottom:14px">
+          <div style="font-weight:700;margin-bottom:10px">1. 配置陶瓦桥接服务</div>
+          <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px;margin-bottom:10px">
+            <input class="qz-input" id="tc-bridge-url" type="text" placeholder="wss://your-bridge.example.com/ws（本地测试可用 ws://127.0.0.1:8787/ws）">
+            <input class="qz-input" id="tc-bridge-token" type="password" placeholder="访问令牌（可选）">
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="qz-btn sm primary" id="tc-save-btn" type="button">保存配置</button>
+            <button class="qz-btn sm" id="tc-test-btn" type="button">保存并测试连通</button>
+            <span id="tc-test-result" class="qz-muted" style="font-size:12px"></span>
+          </div>
+        </div>
+
+        <div class="qz-card" style="padding:14px 16px;margin-bottom:14px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+            <div style="font-weight:700">2. 房主联机码（游戏内点「对局域网开放」自动生成）</div>
+            <div class="qz-muted" style="font-size:12px">当前在线房客：<strong id="tc-guests-count">0</strong></div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px;border-radius:10px;background:rgba(15,23,42,0.45);border:1px solid rgba(148,163,184,0.18)">
+            <code id="tc-room-code" style="font-size:16px;font-weight:700;letter-spacing:0.6px;flex:1;min-width:220px">尚未生成（进入单人世界后点「对局域网开放」）</code>
+            <button class="qz-btn sm primary" id="tc-copy-code-btn" type="button" disabled>复制联机码</button>
+          </div>
+          <div id="tc-direct-addr" class="qz-muted" style="font-size:12px;margin-top:8px"></div>
+          <div id="tc-status-note" class="qz-muted" style="font-size:12px;margin-top:4px"></div>
+        </div>
+
+        <div class="qz-card" style="padding:14px 16px;margin-bottom:14px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px">
+            <div style="font-weight:700">3. 自托管桥接服务一键部署</div>
+            <button class="qz-btn sm" id="tc-copy-deploy-btn" type="button">复制启动命令</button>
+          </div>
+          <div class="qz-muted" style="font-size:12px;line-height:1.7">
+            桥接源码位于仓库 <code>tools/terracotta-bridge/</code>（支持 Node.js 与 Docker）。在任意服务器或本机启动后配合 Caddy / Cloudflare Tunnel 暴露 <code>wss://.../ws</code>，安装 <code>terracotta-server</code> 即可自动生成与 HMCL / PCL 互通的 <code>U/XXXX-XXXX-XXXX-XXXX</code> 陶瓦联机码。
+          </div>
+        </div>
+
+        <div class="qz-card" style="padding:14px 16px">
+          <div style="font-weight:700;margin-bottom:8px">桥接实时日志</div>
+          <pre id="tc-log-box" style="margin:0;max-height:180px;overflow:auto;font-size:11.5px;line-height:1.5;padding:10px;border-radius:8px;background:rgba(2,6,23,0.6);color:#cbd5e1"></pre>
+        </div>
+      </section>
+
       <section class="qz-page" id="qz-page-settings">
         <div class="qz-card qz-settings-card">
           <div class="qz-page-bar">
@@ -691,12 +750,13 @@
 <script src="./audio.js?v=3012e883e0f46468"></script>
 <script src="./sr-input.js?v=5bf623c836ac47d4"></script>
 <script type="importmap">
-{ "imports": { "sr": "./sr-host.js?v=9682b4774a5e32ea" } }
+{ "imports": { "sr": "./sr-host.js?v=96c01989d0271bf6" } }
 </script>
-<script type="module" src="./main.js?v=b07b8c82297e6eb4"></script>
+<script type="module" src="./main.js?v=eac70e3be06fa4cb"></script>
 <script type="module" src="./accounts.js?v=446235ac49775d14"></script>
 <script type="module" src="./saves.js?v=a07a3e0d5a2ab479"></script>
-<script type="module" src="./ui.js?v=6e1ba25713b3e9b0"></script>
+<script type="module" src="./terracotta.js?v=b31933a456bf1731"></script>
+<script type="module" src="./ui.js?v=159c365137ed15f0"></script>
 <script type="module" src="./market.js?v=4ca794eb6a3b9690"></script>
 </body>
 </html>
