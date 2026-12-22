@@ -1122,7 +1122,7 @@ pub extern "C" fn sr_vfs_dump() -> *mut u8 {
     };
 
     // Pass 1: compute exact serialized byte length (skip sealed & regenerable .sunrise-cache/)
-    let mut total: usize = 12; // 4B total_len + 4B "SRVD" + 4B version
+    let mut total: usize = 16; // 4B total_len + 4B "SRVD" + 4B version + 4B count
     let mut kept = 0u32;
     let mut skipped_sealed = 0u32;
     let mut skipped_cache = 0u32;
@@ -1167,6 +1167,7 @@ pub extern "C" fn sr_vfs_dump() -> *mut u8 {
     push(&(total as u32).to_le_bytes());
     push(b"SRVD");
     push(&1u32.to_le_bytes());
+    push(&kept.to_le_bytes());
 
     for (path, id) in fs.by_path.iter() {
         let n = &fs.nodes[id];
