@@ -10,11 +10,11 @@
 // 完整的 wasm 调用栈（默认 10 帧不够定位引擎 panic）。
 Error.stackTraceLimit = 100;
 
-import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close } from './sr-host.js?v=9682b4774a5e32ea';
+import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close } from './sr-host.js?v=96c01989d0271bf6';
 import { wasmModManager } from './sr-wasm-mods.js?v=b390965ba6f86c3c';
 import { createNetSab } from './sr-net-ipc.js?v=068c46c71ef66efa';
 import { CrashGuardian } from './crash-guardian.js?v=90f477077a9bf2d1';
-import * as glue from './out/sunrise_client.js?v=e62abf2a463dc147';
+import * as glue from './out/sunrise_client.js?v=f31d161d209e5530';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
 
@@ -1826,15 +1826,15 @@ async function boot() {
     // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
-    const WASM_GZ_HASH = '5f85328e8c462de1';
-    const WASM_CDN_TAG = 'wasm-5f85328e8c462de1-p6';
+    const WASM_GZ_HASH = '132427132683a0aa';
+    const WASM_CDN_TAG = 'wasm-132427132683a0aa-p6';
     const WASM_PARTS = [
-      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '71d259ba62e0e737', size: 4000866 },
-      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '7ddebab6d9b03706', size: 4000866 },
-      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: 'a83c1525d2fed44f', size: 4000866 },
-      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '3e3857e49a52c8ca', size: 4000866 },
-      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: 'f5603b1157e7b3b4', size: 4000866 },
-      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '152ec2be3a5d292a', size: 4000862 }
+      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: 'd912d2db154b0626', size: 3999819 },
+      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: 'c36c43b70fdfc804', size: 3999819 },
+      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: 'a705978c42e7b228', size: 3999819 },
+      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '7b87af394533f3ff', size: 3999819 },
+      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '7c7e659a56f3dcbd', size: 3999819 },
+      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '4cef7dd3b1bdac01', size: 3999818 }
     ];
     // 6×4MB 真·多线程并发分片下载器：
     // 1) 并行 HEAD 测速选出最快的 6 个 CDN 节点，将分片轮询分配到 Top-3 不同 CDN 域名并发拉取；
@@ -2018,7 +2018,7 @@ async function boot() {
     let isCompressedGz = true;
     if (!wasmResp || !wasmResp.ok) {
       console.log('[壳] 无 .wasm.gz（HTTP ' + (wasmResp ? wasmResp.status : 0) + '），回退未压缩 .wasm（本地开发模式）');
-      wasmResp = await fetch(new URL(`./out/sunrise_client_bg.wasm?v=181dfe040f7ab133`, import.meta.url).href);
+      wasmResp = await fetch(new URL(`./out/sunrise_client_bg.wasm?v=81f8065ebadd77cf`, import.meta.url).href);
       isCompressedGz = false;
     }
     if (!wasmResp.ok) throw new Error(`WASM 获取失败：HTTP ${wasmResp.status}`);
@@ -2093,7 +2093,7 @@ async function boot() {
 
     // 注入 glue 的 imports 合并钩子（保留兼容旧胶水；新胶水由下方手动合并）
     globalThis.__sunriseImports = () => ({
-      sr: { sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn: (tid) => spawnFn(tid), sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close },
+      sr: { sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn: (tid) => spawnFn(tid), sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close },
     });
 
     // 实例化（手动路径，不走 initSync——start 链必须等播种完成后再由我们调用）。
@@ -2106,7 +2106,7 @@ async function boot() {
       if (typeof getImports !== 'function') throw new Error('glue 无 getImports/__wbg_get_imports 导出（胶水形状不符）');
       const imports = getImports(memory);
       imports['./sunrise_client_bg.js'].memory = memory; // bindgen 从自身模块导入共享内存
-      imports.sr = { sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn: (tid) => spawnFn(tid), sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close };
+      imports.sr = { sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn: (tid) => spawnFn(tid), sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close };
       try {
         // 主线程对 >8MB 共享内存禁止同步实例化，必须用异步 instantiate。
         // （传入 Module 时 Promise 直接解析为 Instance。）

@@ -9,8 +9,10 @@ import {
   sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov,
   sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply,
   sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close,
-} from './sr-host.js?v=9682b4774a5e32ea';
+  sr_lan_open, sr_lan_accept, sr_lan_close,
+} from './sr-host.js?v=96c01989d0271bf6';
 import { wasmModManager } from './sr-wasm-mods.js?v=b390965ba6f86c3c';
+import * as glue from './out/sunrise_client.js?v=f31d161d209e5530';
 
 let ctrl = null;
 let spawnPort = null;
@@ -82,26 +84,27 @@ function setupRuntime(module, memory, ctrlBuf, netSab, netPort, modBundle) {
     wasmModManager.installWorkerBundle(modBundle, log);
   }
 
-  const wbgStub = new Proxy({}, {
-    has: () => true,
-    get: (_t, name) => {
-      if (name === 'memory') return memory;
-      return (..._a) => {
-        throw new Error(`wbg 导入 "${String(name)}" 在 Worker 线程上被调用（不应发生）`);
-      };
-    },
-  });
+  const getImports = glue.getImports || glue.__wbg_get_imports;
+  if (typeof getImports !== 'function') {
+    throw new Error('worker glue 缺少 getImports/__wbg_get_imports 导出');
+  }
+  const imports = getImports(memory);
+  imports['./sunrise_client_bg.js'].memory = memory;
+  imports.sr = {
+    sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn,
+    sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov,
+    sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply,
+    sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close,
+    sr_lan_open, sr_lan_accept, sr_lan_close,
+  };
 
-  const instance = new WebAssembly.Instance(module, {
-    sr: {
-      sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn,
-      sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov,
-      sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply,
-      sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close,
-    },
-    './sunrise_client_bg.js': wbgStub,
-  });
-  const g = instance.exports;
+  const instance = new WebAssembly.Instance(module, imports);
+  const g = typeof glue.adoptInstance === 'function'
+    ? glue.adoptInstance(instance, module)
+    : instance.exports;
+  if (typeof imports['./sunrise_client_bg.js'].__wbindgen_init_externref_table === 'function') {
+    imports['./sunrise_client_bg.js'].__wbindgen_init_externref_table();
+  }
   g.__wasm_init_memory();
   wasmModManager.attachEngine(g, memory);
   return { instance, exports: g, memory };
