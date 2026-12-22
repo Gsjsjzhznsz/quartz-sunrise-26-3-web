@@ -1861,7 +1861,7 @@ impl Content {
                 let mut parts = name.splitn(3, '/');
                 let (top, namespace, rest) = (parts.next(), parts.next(), parts.next());
                 top == Some("data")
-                    && rest.is_some_and(|rest| rest.starts_with("sunrise/"))
+                    && rest.is_some_and(|rest| rest.starts_with("sunrise/") || rest.starts_with("horizon/"))
                     && manifest
                         .owned_namespaces()
                         .any(|owned| Some(owned) == namespace)

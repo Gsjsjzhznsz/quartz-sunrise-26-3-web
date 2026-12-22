@@ -12,23 +12,33 @@ use std::sync::{Arc, Mutex};
 use mod_api::wire::{Reader, Writer};
 use mod_api::{
     AttackEntityEvent, BlockClick, BlockEntityPart, BlockEntityTypeKey, BlockKey, BlockPart,
-    ClientHost, ClientTickPostEvent, ClientTickPreEvent, ComputeFovEvent, Dist, DrawContext,
-    ExperienceOrbMergeEvent, Flow, HookId, HostSide, Identifier, InteractionResult,
-    ItemAttributeModifierEvent, ItemClick, ItemKey, ItemPart, ItemStack, LevelTickPostEvent,
-    LifecycleContext, MenuClick, MenuClickedEvent, MenuPart, MenuRef, MenuRemovedEvent,
-    ModContainer, ModEnergyBuffer, ModEntry, ModFluidTanks, MouseScrollingEvent, PickupXpEvent,
+    ClientHost, ClientLevelLoadEvent, ClientLevelUnloadEvent, ClientTickPostEvent,
+    ClientTickPreEvent, ComputeFovEvent, Dist, DrawContext, ExperienceOrbMergeEvent, Flow,
+    GuiLayerPostEvent, GuiLayerPreEvent, HookId, HostSide, Identifier, InputKeyEvent,
+    InteractionResult, ItemAttributeModifierEvent, ItemClick, ItemKey, ItemPart, ItemStack,
+    KeyMappingPreEvent, LeftClickBlockEvent, LeftClickEmptyEvent, LevelTickPostEvent,
+    LevelTickPreEvent, LifecycleContext, LivingEntityUseItemStartEvent,
+    LivingEntityUseItemStopEvent, LivingEntityUseItemTickEvent, MenuClick, MenuClickedEvent,
+    MenuPart, MenuRef, MenuRemovedEvent, ModContainer, ModEnergyBuffer, ModEntry, ModFluidTanks,
+    MouseButtonPostEvent, MouseButtonPreEvent, MouseScrollingEvent, PickupXpEvent,
     PlayerBreakSpeedEvent, PlayerDestroyedBlockEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent,
     PlayerRef, PlayerTickPostEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RenderGuiPostEvent, RenderGuiPreEvent, RightClickBlockEvent, RightClickItemEvent,
-    ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent,
-    ScreenMouseButtonReleasedPreEvent, ScreenRenderPostEvent, ScreenRenderPreEvent, ScreenView,
-    ServerHost, ServerTickEvent, SettingSpec, Text, TriState,
+    RenderGuiPostEvent, RenderGuiPreEvent, RightClickBlockEvent, RightClickEmptyEvent,
+    RightClickItemEvent, ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent,
+    ScreenKeyReleasedPreEvent, ScreenMouseButtonPressedPreEvent,
+    ScreenMouseButtonReleasedPreEvent, ScreenMouseDraggedPreEvent, ScreenMouseScrolledPreEvent,
+    ScreenRenderPostEvent, ScreenRenderPreEvent, ScreenView, ServerHost, ServerTickEvent,
+    SettingSpec, Text, TriState, UseItemOnBlockEvent,
 };
 
 // ─── Horizon ABI v1 Hook IDs (verified against horizon-mod-api v1 dispatch) ──
 
 mod hook_id {
+    // Canonical hook IDs exchanged with `sr-wasm-mods.js`, which maps each
+    // canonical ID to its hook name and then dynamically resolves each guest
+    // `.hmod`'s own `hook_name(op)` dispatch table.
     pub const REGISTER: i32 = 1;
+    pub const LEVEL_TICK_PRE: i32 = 9;
     pub const SERVER_TICK: i32 = 10;
     pub const LEVEL_TICK_POST: i32 = 12;
     pub const REGISTER_COMMANDS: i32 = 20;
@@ -39,6 +49,7 @@ mod hook_id {
     pub const PLAYER_TICK_POST: i32 = 41;
     pub const PLAYER_LOGGED_IN: i32 = 51;
     pub const PLAYER_LOGGED_OUT: i32 = 52;
+    pub const LEFT_CLICK_BLOCK: i32 = 57;
     pub const SCREEN_RENDER_POST: i32 = 59;
     pub const SCREEN_MOUSE_BUTTON_PRESSED_PRE: i32 = 61;
     pub const SCREEN_MOUSE_BUTTON_RELEASED_PRE: i32 = 62;
@@ -46,13 +57,32 @@ mod hook_id {
     pub const SCREEN_CHAR_TYPED_PRE: i32 = 73;
     pub const COMPUTE_FOV: i32 = 77;
     pub const MOUSE_SCROLLING: i32 = 91;
+    pub const LIVING_ENTITY_USE_ITEM_START: i32 = 104;
+    pub const SCREEN_MOUSE_SCROLLED_PRE: i32 = 106;
+    pub const MOUSE_BUTTON_PRE: i32 = 115;
+    pub const MOUSE_BUTTON_POST: i32 = 116;
+    pub const SCREEN_KEY_RELEASED_PRE: i32 = 120;
+    pub const INPUT_KEY: i32 = 125;
+    pub const SCREEN_MOUSE_DRAGGED_PRE: i32 = 127;
+    pub const LIVING_ENTITY_USE_ITEM_TICK: i32 = 133;
+    pub const LIVING_ENTITY_USE_ITEM_STOP: i32 = 135;
+    pub const CLIENT_LEVEL_LOAD: i32 = 141;
+    pub const CLIENT_LEVEL_UNLOAD: i32 = 142;
+    pub const GUI_LAYER_PRE: i32 = 147;
+    pub const GUI_LAYER_POST: i32 = 148;
     pub const CLIENT_TICK_POST: i32 = 333;
     pub const CLIENT_TICK_PRE: i32 = 334;
     pub const ITEM_ATTRIBUTE_MODIFIER: i32 = 462;
     pub const PLAYER_BREAK_SPEED: i32 = 497;
+    pub const KEY_MAPPING_PRE: i32 = 540;
+    pub const LEFT_CLICK_EMPTY: i32 = 541;
     pub const PLAYER_DESTROYED_BLOCK: i32 = 557;
     pub const RIGHT_CLICK_ITEM: i32 = 588;
     pub const SCREEN_RENDER_PRE: i32 = 595;
+    pub const RENDER_GUI_POST: i32 = 674;
+    pub const RENDER_GUI_PRE: i32 = 675;
+    pub const RIGHT_CLICK_EMPTY: i32 = 687;
+    pub const USE_ITEM_ON_BLOCK: i32 = 737;
 }
 
 // ─── JS Host Bridge Imports (`sr` module) ────────────────────────────────────
@@ -1887,13 +1917,407 @@ impl mod_api::Hooks for WasmBridgeMod {
         Flow::Continue
     }
 
-    fn render_gui_pre(&self, _host: &dyn ClientHost, _event: &mut RenderGuiPreEvent) -> Flow {
+    fn render_gui_pre(&self, host: &dyn ClientHost, event: &mut RenderGuiPreEvent) -> Flow {
+        if !self.has_hook(hook_id::RENDER_GUI_PRE) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_client(host));
+        if let Some(reply) = self.call_hook_wire(hook_id::RENDER_GUI_PRE, &w.into_bytes()) {
+            let mut r = Reader::new(&reply);
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
         Flow::Continue
     }
 
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
         let _guard = ScopeGuard::push(ActiveScope::from_client_draw(host, event.draw));
         let _ = self.notify_hook("render_gui_post", 0, 0);
+        if self.has_hook(hook_id::RENDER_GUI_POST) {
+            let _ = self.call_hook_wire(hook_id::RENDER_GUI_POST, &[]);
+        }
+    }
+
+    fn gui_layer_pre(&self, host: &dyn ClientHost, event: &mut GuiLayerPreEvent<'_>) -> Flow {
+        if !self.has_hook(hook_id::GUI_LAYER_PRE) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        w.put_str(event.layer);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_draw(host, event.draw));
+        if let Some(reply) = self.call_hook_wire(hook_id::GUI_LAYER_PRE, &w.into_bytes()) {
+            let mut r = Reader::new(&reply);
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
+    fn gui_layer_post(&self, host: &dyn ClientHost, event: &mut GuiLayerPostEvent<'_>) {
+        if !self.has_hook(hook_id::GUI_LAYER_POST) {
+            return;
+        }
+        let mut w = Writer::new();
+        w.put_str(event.layer);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_draw(host, event.draw));
+        let _ = self.call_hook_wire(hook_id::GUI_LAYER_POST, &w.into_bytes());
+    }
+
+    fn screen_mouse_scrolled_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenMouseScrolledPreEvent<'_>,
+    ) -> Flow {
+        if !self.has_hook(hook_id::SCREEN_MOUSE_SCROLLED_PRE) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        put_screen_view(&mut w, event.screen);
+        w.put(&event.scroll);
+        w.put(&event.modifiers);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
+        if let Some(reply) =
+            self.call_hook_wire(hook_id::SCREEN_MOUSE_SCROLLED_PRE, &w.into_bytes())
+        {
+            let mut r = Reader::new(&reply);
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
+    fn screen_mouse_dragged_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenMouseDraggedPreEvent<'_>,
+    ) -> Flow {
+        if !self.has_hook(hook_id::SCREEN_MOUSE_DRAGGED_PRE) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        put_screen_view(&mut w, event.screen);
+        w.put(&event.button);
+        w.put(&event.delta);
+        w.put(&event.modifiers);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
+        if let Some(reply) =
+            self.call_hook_wire(hook_id::SCREEN_MOUSE_DRAGGED_PRE, &w.into_bytes())
+        {
+            let mut r = Reader::new(&reply);
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
+    fn screen_key_released_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenKeyReleasedPreEvent<'_>,
+    ) -> Flow {
+        if !self.has_hook(hook_id::SCREEN_KEY_RELEASED_PRE) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        put_screen_view(&mut w, event.screen);
+        w.put_str(event.key);
+        w.put(&event.modifiers);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
+        if let Some(reply) = self.call_hook_wire(hook_id::SCREEN_KEY_RELEASED_PRE, &w.into_bytes())
+        {
+            let mut r = Reader::new(&reply);
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
+    fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        if !self.has_hook(hook_id::INPUT_KEY) {
+            return;
+        }
+        let mut w = Writer::new();
+        w.put_str(event.key);
+        match event.layout_key {
+            Some(s) => {
+                w.put(&1u8);
+                w.put_str(s);
+            }
+            None => w.put(&0u8),
+        }
+        w.put(&event.raw_code);
+        let action_tag: u32 = match event.action {
+            mod_api::KeyAction::Release => 0,
+            mod_api::KeyAction::Press => 1,
+            mod_api::KeyAction::Repeat => 2,
+        };
+        w.put(&action_tag);
+        w.put(&event.modifiers);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
+        let _ = self.call_hook_wire(hook_id::INPUT_KEY, &w.into_bytes());
+    }
+
+    fn key_mapping_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut KeyMappingPreEvent<'_>,
+    ) -> Flow {
+        if !self.has_hook(hook_id::KEY_MAPPING_PRE) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        w.put_str(event.mapping);
+        w.put(&event.pressed);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
+        if let Some(reply) = self.call_hook_wire(hook_id::KEY_MAPPING_PRE, &w.into_bytes()) {
+            let mut r = Reader::new(&reply);
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
+    fn mouse_button_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut MouseButtonPreEvent,
+    ) -> Flow {
+        if !self.has_hook(hook_id::MOUSE_BUTTON_PRE) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        w.put(&event.button);
+        w.put(&event.pressed);
+        w.put(&event.modifiers);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
+        if let Some(reply) = self.call_hook_wire(hook_id::MOUSE_BUTTON_PRE, &w.into_bytes()) {
+            let mut r = Reader::new(&reply);
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
+    fn mouse_button_post(&self, host: &mut dyn ClientHost, event: &mut MouseButtonPostEvent) {
+        if !self.has_hook(hook_id::MOUSE_BUTTON_POST) {
+            return;
+        }
+        let mut w = Writer::new();
+        w.put(&event.button);
+        w.put(&event.pressed);
+        w.put(&event.modifiers);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
+        let _ = self.call_hook_wire(hook_id::MOUSE_BUTTON_POST, &w.into_bytes());
+    }
+
+    fn client_level_load(&self, host: &mut dyn ClientHost, event: &mut ClientLevelLoadEvent<'_>) {
+        if !self.has_hook(hook_id::CLIENT_LEVEL_LOAD) {
+            return;
+        }
+        let mut w = Writer::new();
+        w.put_str(event.dimension);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
+        let _ = self.call_hook_wire(hook_id::CLIENT_LEVEL_LOAD, &w.into_bytes());
+    }
+
+    fn client_level_unload(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ClientLevelUnloadEvent<'_>,
+    ) {
+        if !self.has_hook(hook_id::CLIENT_LEVEL_UNLOAD) {
+            return;
+        }
+        let mut w = Writer::new();
+        w.put_str(event.dimension);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
+        let _ = self.call_hook_wire(hook_id::CLIENT_LEVEL_UNLOAD, &w.into_bytes());
+    }
+
+    fn level_tick_pre(&self, host: HostSide<'_>, _event: &mut LevelTickPreEvent) {
+        if !self.has_hook(hook_id::LEVEL_TICK_PRE) {
+            return;
+        }
+        let _guard = ScopeGuard::push(ActiveScope::from_host_side(host));
+        let _ = self.call_hook_wire(hook_id::LEVEL_TICK_PRE, &[]);
+    }
+
+    fn left_click_block(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut LeftClickBlockEvent,
+    ) -> Flow {
+        if !self.has_hook(hook_id::LEFT_CLICK_BLOCK) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        w.put(&event.pos);
+        w.put(&event.face);
+        w.put(&event.state);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_server_mut(host));
+        if let Some(reply) = self.call_hook_wire(hook_id::LEFT_CLICK_BLOCK, &w.into_bytes()) {
+            let mut r = Reader::new(&reply);
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
+    fn use_item_on_block(
+        &self,
+        host: HostSide<'_>,
+        event: &mut UseItemOnBlockEvent<'_>,
+    ) -> Flow {
+        if !self.has_hook(hook_id::USE_ITEM_ON_BLOCK) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        put_block_click(&mut w, event.click);
+        w.put(&event.phase);
+        w.put(&*event.cancellation_result);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_host_side(host));
+        if let Some(reply) = self.call_hook_wire(hook_id::USE_ITEM_ON_BLOCK, &w.into_bytes()) {
+            let mut r = Reader::new(&reply);
+            if let Ok(cr) = r.take::<InteractionResult>() {
+                *event.cancellation_result = cr;
+            }
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
+    fn right_click_empty(&self, host: &mut dyn ClientHost, event: &mut RightClickEmptyEvent) {
+        if !self.has_hook(hook_id::RIGHT_CLICK_EMPTY) {
+            return;
+        }
+        let mut w = Writer::new();
+        w.put(&event.hand);
+        let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
+        let _ = self.call_hook_wire(hook_id::RIGHT_CLICK_EMPTY, &w.into_bytes());
+    }
+
+    fn left_click_empty(&self, host: &mut dyn ClientHost, _event: &mut LeftClickEmptyEvent) {
+        if !self.has_hook(hook_id::LEFT_CLICK_EMPTY) {
+            return;
+        }
+        let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
+        let _ = self.call_hook_wire(hook_id::LEFT_CLICK_EMPTY, &[]);
+    }
+
+    fn living_entity_use_item_start(
+        &self,
+        host: HostSide<'_>,
+        event: &mut LivingEntityUseItemStartEvent<'_>,
+    ) -> Flow {
+        if !self.has_hook(hook_id::LIVING_ENTITY_USE_ITEM_START) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        w.put(event.stack);
+        w.put(&event.entity);
+        w.put(&event.hand);
+        w.put(&event.duration);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_host_side(host));
+        if let Some(reply) =
+            self.call_hook_wire(hook_id::LIVING_ENTITY_USE_ITEM_START, &w.into_bytes())
+        {
+            let mut r = Reader::new(&reply);
+            if let Ok(dur) = r.take::<i32>() {
+                event.duration = dur;
+            }
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
+    fn living_entity_use_item_tick(
+        &self,
+        host: HostSide<'_>,
+        event: &mut LivingEntityUseItemTickEvent<'_>,
+    ) -> Flow {
+        if !self.has_hook(hook_id::LIVING_ENTITY_USE_ITEM_TICK) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        w.put(event.stack);
+        w.put(&event.entity);
+        w.put(&event.hand);
+        w.put(&event.duration);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_host_side(host));
+        if let Some(reply) =
+            self.call_hook_wire(hook_id::LIVING_ENTITY_USE_ITEM_TICK, &w.into_bytes())
+        {
+            let mut r = Reader::new(&reply);
+            if let Ok(dur) = r.take::<i32>() {
+                event.duration = dur;
+            }
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
+    fn living_entity_use_item_stop(
+        &self,
+        host: HostSide<'_>,
+        event: &mut LivingEntityUseItemStopEvent<'_>,
+    ) -> Flow {
+        if !self.has_hook(hook_id::LIVING_ENTITY_USE_ITEM_STOP) {
+            return Flow::Continue;
+        }
+        let mut w = Writer::new();
+        w.put(event.stack);
+        w.put(&event.entity);
+        w.put(&event.hand);
+        w.put(&event.duration);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_host_side(host));
+        if let Some(reply) =
+            self.call_hook_wire(hook_id::LIVING_ENTITY_USE_ITEM_STOP, &w.into_bytes())
+        {
+            let mut r = Reader::new(&reply);
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
     }
 
     fn player_tick_post(&self, host: HostSide<'_>, _event: &mut PlayerTickPostEvent) {
@@ -1939,12 +2363,24 @@ impl mod_api::Hooks for WasmBridgeMod {
         if !self.has_hook(hook_id::PLAYER_BREAK_SPEED) {
             return Flow::Continue;
         }
-        let scope = match host {
-            HostSide::Server(s) => ActiveScope::from_server_mut(s),
-            HostSide::Client(c) => ActiveScope::from_client_mut(c),
-        };
-        let _guard = ScopeGuard::push(scope);
-        let _ = event;
+        let mut w = Writer::new();
+        w.put(&event.player);
+        w.put(&event.pos);
+        w.put(&event.state);
+        w.put(&event.original_speed);
+        w.put(&event.new_speed);
+        w.put(&event.cancelled);
+        let _guard = ScopeGuard::push(ActiveScope::from_host_side(host));
+        if let Some(reply) = self.call_hook_wire(hook_id::PLAYER_BREAK_SPEED, &w.into_bytes()) {
+            let mut r = Reader::new(&reply);
+            if let Ok(speed) = r.take::<f32>() {
+                event.new_speed = speed;
+            }
+            if matches!(r.take::<bool>(), Ok(true)) {
+                event.cancelled = true;
+                return Flow::Cancel;
+            }
+        }
         Flow::Continue
     }
 

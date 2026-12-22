@@ -967,16 +967,77 @@ fn snapshot_files(
     }))
 }
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(target_arch = "wasm32")]
+struct WasmSettingsDir(PathBuf);
+
+#[cfg(target_arch = "wasm32")]
+fn open_settings_dir(root: &Path, mod_id: &str) -> Result<WasmSettingsDir, SnapshotError> {
+    let dir = root.join(mod_id);
+    match fs::metadata(&dir) {
+        Ok(meta) if meta.is_dir() => Ok(WasmSettingsDir(dir)),
+        Ok(_) => Err(SnapshotError::Directory(std::io::Error::new(
+            std::io::ErrorKind::NotADirectory,
+            "not a directory",
+        ))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(SnapshotError::Missing),
+        Err(error) => Err(SnapshotError::Directory(error)),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn open_regular_setting_file_optional(
+    directory: &WasmSettingsDir,
+    key: &OsStr,
+) -> std::io::Result<Option<fs::File>> {
+    let path = directory.0.join(key);
+    match fs::File::open(&path) {
+        Ok(file) => {
+            if !file.metadata()?.is_file() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "not a regular file",
+                ));
+            }
+            Ok(Some(file))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn snapshot_files(
+    root: &Path,
+    mod_id: &str,
+) -> Result<impl Iterator<Item = (OsString, std::io::Result<fs::File>)>, SnapshotError> {
+    let directory = open_settings_dir(root, mod_id)?;
+    let entries = fs::read_dir(&directory.0).map_err(SnapshotError::Directory)?;
+    let names = sorted_names(entries.map(|entry| Ok(entry?.file_name())))?;
+    Ok(names.into_iter().map(move |key| {
+        let path = directory.0.join(&key);
+        let file = fs::File::open(&path).and_then(|file| {
+            if !file.metadata()?.is_file() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "not a regular file",
+                ));
+            }
+            Ok(file)
+        });
+        (key, file)
+    }))
+}
+
+#[cfg(not(any(unix, windows, target_arch = "wasm32")))]
 struct UnsupportedSettingsDir;
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(any(unix, windows, target_arch = "wasm32")))]
 fn open_settings_dir(root: &Path, mod_id: &str) -> Result<UnsupportedSettingsDir, SnapshotError> {
     let _ = (root, mod_id);
     Err(std::io::Error::from(std::io::ErrorKind::Unsupported).into())
 }
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(any(unix, windows, target_arch = "wasm32")))]
 fn open_regular_setting_file_optional(
     directory: &UnsupportedSettingsDir,
     key: &OsStr,
@@ -985,7 +1046,7 @@ fn open_regular_setting_file_optional(
     Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
 }
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(any(unix, windows, target_arch = "wasm32")))]
 fn snapshot_files(
     root: &Path,
     mod_id: &str,
