@@ -1068,17 +1068,29 @@ async function loadSaveFromIdb() {
   } catch { return null; }
 }
 
+function ensureNonSharedBytes(bytes) {
+  if (!bytes) return new Uint8Array(0);
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  // SharedArrayBuffer 无法被 IndexedDB 结构化克隆（会直接抛 DataCloneError），必须拷贝到普通 ArrayBuffer
+  if (typeof SharedArrayBuffer !== 'undefined' && u8.buffer instanceof SharedArrayBuffer) {
+    const copy = new Uint8Array(u8.byteLength);
+    copy.set(u8);
+    return copy;
+  }
+  return u8;
+}
+
 async function saveToIdb(bytes) {
   if (globalThis.__SR_WIPING) return;
-  try {
-    const db = await openIdb();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction('saves', 'readwrite');
-      tx.objectStore('saves').put(bytes, 'vfs');
-      tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch (e) { console.warn('存档写入失败', e); }
+  const safeBytes = ensureNonSharedBytes(bytes);
+  const db = await openIdb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('saves', 'readwrite');
+    tx.objectStore('saves').put(safeBytes, 'vfs');
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB 写入错误'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB 事务中止（可能配额不足）'));
+  });
 }
 
 // 解析 sr_vfs_dump（SRVD v1）为文件清单，恢复时逐文件 seed 回放。
@@ -1183,14 +1195,11 @@ function reqAsPromise(rq) {
 async function saveDump(bytes) {
   if (globalThis.__SR_WIPING) return;
   try {
-    const db = await openIdb();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction('saves', 'readwrite');
-      tx.objectStore('saves').put(bytes, 'vfs');
-      tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch (e) { console.warn('[壳] 转储写回失败', e); }
+    await saveToIdb(bytes);
+  } catch (e) {
+    console.warn('[壳] 转储写回失败', e);
+    throw e;
+  }
 }
 // SRVD v1:[u32 总长]["SRVD"][u32 版本][u32 条数]{ [u8 类][u32 路径长][路径]
 // [u64 mtime][u8 可写][文件: u32 长度+字节] }（对过 pal_vfs.rs sr_vfs_dump）。
@@ -1800,15 +1809,15 @@ async function boot() {
     // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
-    const WASM_GZ_HASH = '5ae22d37cbbe9f9b';
-    const WASM_CDN_TAG = 'wasm-5ae22d37cbbe9f9b-p6';
+    const WASM_GZ_HASH = '5f85328e8c462de1';
+    const WASM_CDN_TAG = 'wasm-5f85328e8c462de1-p6';
     const WASM_PARTS = [
-      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: 'a82955e564ff0cb4', size: 4001521 },
-      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '45c775d687b18279', size: 4001521 },
-      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '2b710f3c03283a9f', size: 4001521 },
-      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '88882d8b93958dc8', size: 4001521 },
-      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '3d9abc4fdc68c1dd', size: 4001521 },
-      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '556f33a20775cd69', size: 4001521 }
+      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '71d259ba62e0e737', size: 4000866 },
+      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '7ddebab6d9b03706', size: 4000866 },
+      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: 'a83c1525d2fed44f', size: 4000866 },
+      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '3e3857e49a52c8ca', size: 4000866 },
+      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: 'f5603b1157e7b3b4', size: 4000866 },
+      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '152ec2be3a5d292a', size: 4000862 }
     ];
     // 6×4MB 真·多线程并发分片下载器：
     // 1) 并行 HEAD 测速选出最快的 6 个 CDN 节点，将分片轮询分配到 Top-3 不同 CDN 域名并发拉取；
@@ -1992,7 +2001,7 @@ async function boot() {
     let isCompressedGz = true;
     if (!wasmResp || !wasmResp.ok) {
       console.log('[壳] 无 .wasm.gz（HTTP ' + (wasmResp ? wasmResp.status : 0) + '），回退未压缩 .wasm（本地开发模式）');
-      wasmResp = await fetch(new URL(`./out/sunrise_client_bg.wasm?v=1607c5b918b74236`, import.meta.url).href);
+      wasmResp = await fetch(new URL(`./out/sunrise_client_bg.wasm?v=181dfe040f7ab133`, import.meta.url).href);
       isCompressedGz = false;
     }
     if (!wasmResp.ok) throw new Error(`WASM 获取失败：HTTP ${wasmResp.status}`);
@@ -3271,29 +3280,188 @@ default_enabled = false
 
 let _persisting = false;
 let _lastSavedSize = -1;
+let _lastSavedAt = 0;
+
+function readLiveVfsDumpBytes(g) {
+  if (!g || !memory) return null;
+  const ptr = g.sr_vfs_dump();
+  if (!ptr) return null;
+  const uptr = ptr >>> 0;
+  const total = new DataView(memory.buffer, uptr, 4).getUint32(0, true);
+  // 关键修复：memory.buffer 是 SharedArrayBuffer，.slice() 仍返回 SharedArrayBuffer，
+  // 直接 put 进 IndexedDB 会恒抛 DataCloneError！必须复制到普通 ArrayBuffer 的 Uint8Array。
+  const raw = new Uint8Array(total);
+  raw.set(new Uint8Array(memory.buffer, uptr, total));
+  g.sr_seed_free(ptr, total);
+  return raw;
+}
+
+function compactVfsDumpForPersist(rawBytes) {
+  // 剔除可由 boot.tar.gz 自动重建的 ~31 MB sunrise-data.bin 预读缓存，
+  // 将每次落盘从 ~38 MB 压至 ~2-5 MB，Safari/移动端毫秒级写入且不再触发 IDB 单对象中止。
+  try {
+    const entries = parseDumpToFiles(rawBytes);
+    const kept = entries.filter((f) => !(f.path && f.path.endsWith('/sunrise-data.bin')));
+    if (kept.length !== entries.length) {
+      return { bytes: buildDump(kept), fileCount: kept.filter((f) => f.data !== null).length };
+    }
+    return { bytes: rawBytes, fileCount: entries.filter((f) => f.data !== null).length };
+  } catch {
+    return { bytes: rawBytes, fileCount: 0 };
+  }
+}
+
 async function persistSave(g, opts = {}) {
-  if (globalThis.__SR_WIPING || !g || !memory || _persisting) return;
+  if (globalThis.__SR_WIPING || !g || !memory || _persisting) return { ok: false, skipped: true };
   _persisting = true;
   try {
     if (!opts.silent) setProgress(97, '写入存档…');
-    const ptr = g.sr_vfs_dump();
-    if (!ptr) return;
-    const uptr = ptr >>> 0;
-    const total = new DataView(memory.buffer, uptr, 4).getUint32(0, true);
-    const bytes = new Uint8Array(memory.buffer.slice(uptr, uptr + total));
-    g.sr_seed_free(ptr, total);
+    const raw = readLiveVfsDumpBytes(g);
+    if (!raw) return { ok: false, error: 'VFS dump 返回空指针' };
+    const { bytes, fileCount } = compactVfsDumpForPersist(raw);
     await saveToIdb(bytes);
-    if (bytes.byteLength !== _lastSavedSize) {
+    _lastSavedAt = Date.now();
+    if (opts.force || bytes.byteLength !== _lastSavedSize) {
       _lastSavedSize = bytes.byteLength;
-      logLine(`[壳] 存档已写入本地（${(bytes.byteLength / 1024).toFixed(1)} KB）`);
+      logLine(`[壳] 存档已写入本地（${(bytes.byteLength / 1024).toFixed(1)} KB${fileCount ? `，${fileCount} 个文件` : ''}）`);
     }
+    try { window.dispatchEvent(new CustomEvent('sr-save-updated', { detail: { bytes: bytes.byteLength, fileCount, at: _lastSavedAt } })); } catch {}
+    return { ok: true, bytes: bytes.byteLength, fileCount, at: _lastSavedAt };
   } catch (e) {
+    const msg = String((e && e.message) || e);
     console.warn('[壳] 自动存档失败', e);
+    logLine(`[壳][错误] 存档写入本地失败：${msg}`);
+    return { ok: false, error: msg };
   } finally {
     _persisting = false;
   }
 }
-window.SRPersistSave = () => wasmExports ? persistSave(wasmExports, { silent: true }) : Promise.resolve();
+window.SRPersistSave = (force = false) => wasmExports ? persistSave(wasmExports, { silent: true, force }) : Promise.resolve({ ok: false, error: '游戏未运行' });
+
+const SAVES_PREFIX = '/tmp/sunrise/saves/';
+async function getCurrentDumpFiles(preferLive = true) {
+  if (preferLive && wasmExports && memory) {
+    try {
+      const raw = readLiveVfsDumpBytes(wasmExports);
+      if (raw && raw.byteLength > 16) return { files: parseDumpToFiles(raw), rawSize: raw.byteLength, source: 'live' };
+    } catch {}
+  }
+  const dump = await loadSaveFromIdb();
+  if (dump && dump.byteLength > 16) {
+    return { files: parseDumpToFiles(dump), rawSize: dump.byteLength, source: 'idb' };
+  }
+  return { files: [], rawSize: 0, source: 'empty' };
+}
+
+window.SRSaves = {
+  isGameRunning: () => !!wasmExports,
+  async getStats() {
+    const dump = await loadSaveFromIdb();
+    const idbBytes = dump ? dump.byteLength : 0;
+    const { files, source } = await getCurrentDumpFiles(true);
+    const worlds = new Set();
+    let totalFiles = 0;
+    for (const f of files) {
+      if (f.data !== null) totalFiles++;
+      if (f.path && f.path.startsWith(SAVES_PREFIX)) {
+        const rest = f.path.slice(SAVES_PREFIX.length);
+        const w = rest.split('/')[0];
+        if (w) worlds.add(w);
+      }
+    }
+    return { idbBytes, totalFiles, worldCount: worlds.size, lastSavedAt: _lastSavedAt, source, running: !!wasmExports };
+  },
+  async listWorlds() {
+    const { files, source } = await getCurrentDumpFiles(true);
+    const map = new Map();
+    for (const f of files) {
+      if (!f.path || !f.path.startsWith(SAVES_PREFIX)) continue;
+      const rest = f.path.slice(SAVES_PREFIX.length);
+      const slash = rest.indexOf('/');
+      const name = slash >= 0 ? rest.slice(0, slash) : rest;
+      if (!name) continue;
+      let w = map.get(name);
+      if (!w) {
+        w = { name, fileCount: 0, totalBytes: 0, mtime: 0, hasLevelDat: false, source };
+        map.set(name, w);
+      }
+      if (f.mtime && f.mtime > w.mtime) w.mtime = f.mtime;
+      if (f.data !== null) {
+        w.fileCount++;
+        w.totalBytes += f.data.byteLength;
+        const rel = slash >= 0 ? rest.slice(slash + 1) : '';
+        if (rel === 'level.dat' || rel.endsWith('/level.dat')) w.hasLevelDat = true;
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => (b.mtime || 0) - (a.mtime || 0) || a.name.localeCompare(b.name));
+  },
+  async getWorldFiles(worldName) {
+    const prefix = SAVES_PREFIX + worldName + '/';
+    const { files } = await getCurrentDumpFiles(true);
+    const out = [];
+    for (const f of files) {
+      if (f.data === null || !f.path || !f.path.startsWith(prefix)) continue;
+      const relPath = f.path.slice(prefix.length);
+      if (!relPath) continue;
+      out.push({ relPath, data: f.data, mtime: f.mtime || Date.now() });
+    }
+    return out;
+  },
+  async importWorldFiles(worldName, entries) {
+    const cleanName = String(worldName || '').replace(/[\/]+/g, '_').trim();
+    if (!cleanName) throw new Error('世界名称不能为空');
+    const prefix = SAVES_PREFIX + cleanName + '/';
+    // 先将当前运行态落盘（若有），再合并新世界并写回 IndexedDB
+    if (wasmExports) {
+      try { await persistSave(wasmExports, { silent: true }); } catch {}
+    }
+    const dump = await loadSaveFromIdb();
+    const existing = dump && dump.byteLength > 16 ? parseDumpToFiles(dump) : [];
+    const rest = existing.filter((f) => !(f.path === SAVES_PREFIX + cleanName || (f.path && f.path.startsWith(prefix))));
+    const now = Date.now();
+    rest.push({ path: SAVES_PREFIX.slice(0, -1), data: null, mtime: now });
+    rest.push({ path: SAVES_PREFIX + cleanName, data: null, mtime: now });
+    for (const ent of entries) {
+      const rel = String(ent.relPath || '').replace(/^\/+/, '');
+      if (!rel) continue;
+      const fullPath = prefix + rel;
+      const data = ensureNonSharedBytes(ent.data);
+      rest.push({ path: fullPath, data, mtime: ent.mtime || now });
+      if (wasmExports && memory) {
+        try {
+          const p = seedStr(wasmExports, fullPath);
+          const d = writeScratch(wasmExports, data);
+          wasmExports.sr_vfs_seed_file(p.p, p.n, d, data.length);
+          wasmExports.sr_seed_free(d, data.length);
+          wasmExports.sr_seed_free(p.p, p.n);
+        } catch {}
+      }
+    }
+    await saveToIdb(buildDump(rest));
+    _lastSavedAt = Date.now();
+    logLine(`[壳] 已导入世界存档「${cleanName}」（${entries.length} 个文件）`);
+    return { name: cleanName, fileCount: entries.length };
+  },
+  async deleteWorld(worldName) {
+    const base = SAVES_PREFIX + worldName;
+    const prefix = base + '/';
+    if (wasmExports) {
+      try { await persistSave(wasmExports, { silent: true }); } catch {}
+    }
+    const dump = await loadSaveFromIdb();
+    if (!dump || dump.byteLength <= 16) return { removed: 0 };
+    const files = parseDumpToFiles(dump);
+    const rest = files.filter((f) => !(f.path === base || (f.path && f.path.startsWith(prefix))));
+    const removed = files.length - rest.length;
+    await saveToIdb(buildDump(rest));
+    logLine(`[壳] 已从本地存档删除世界「${worldName}」（${removed} 条记录）`);
+    return { removed };
+  },
+  async saveNow() {
+    if (!wasmExports) return { ok: false, error: '游戏未运行，无需落盘' };
+    return await persistSave(wasmExports, { silent: true, force: true });
+  },
+};
 
 // 前台每 60 秒静默自动存档 + 切后台 / 关闭页面立即落盘（避免 40MB VFS dump 频繁卡顿主线程）
 setInterval(() => {

@@ -5,9 +5,9 @@ const STORAGE_ACTIVE = 'sr_active_account_id';
 const STORAGE_PROXY = 'sr_auth_cors_proxy';
 
 const DEFAULT_MSA_CLIENT_ID = '00000000402b5328'; // Minecraft 公共 OAuth Client ID
-const DEFAULT_CORS_PROXIES = [
-  'https://corsproxy.io/?url=',
-  'https://api.allorigins.win/raw?url=',
+// 内置免 Key、支持 POST/JSON/Form 的 Bare v3 跨源中继（已实测支持微软 OAuth 与 Yggdrasil 外置登录）
+const DEFAULT_AUTH_PROXIES = [
+  { kind: 'bare', base: 'https://bare-server.fly.dev', label: 'Bare v3 (fly.dev)' },
 ];
 
 // 纯 JS MD5（用于按原版 Minecraft 规则生成 OfflinePlayer:<name> v3 UUID）
@@ -143,25 +143,85 @@ function setCorsProxyBase(val) {
   try { localStorage.setItem(STORAGE_PROXY, String(val || '').trim()); } catch {}
 }
 
-// 智能请求：优先直连（若允许直连），遇浏览器 CORS/网络拦截自动走用户自定义代理或内置代理池
+function buildProxyTarget(entry, url) {
+  if (typeof entry === 'string') {
+    const trimmed = entry.trim();
+    if (/\/v3\/?$/i.test(trimmed)) {
+      return { kind: 'bare', base: trimmed.replace(/\/v3\/?$/i, ''), label: trimmed };
+    }
+    return { kind: 'prefix', url: trimmed + encodeURIComponent(url), label: trimmed };
+  }
+  if (entry.kind === 'bare') return { kind: 'bare', base: entry.base.replace(/\/+$/, ''), label: entry.label || entry.base };
+  return { kind: 'prefix', url: entry.base + encodeURIComponent(url), label: entry.label || entry.base };
+}
+
+function isProxyErrorBody(status, text, json) {
+  if (status === 401 || status === 403 || status === 429 || status >= 500) {
+    const low = String(text || '').toLowerCase();
+    if (low.includes('api key') || low.includes('corsproxy') || low.includes('corsfix') || low.includes('rate_limited')) return true;
+    if (!json && /^\s*<(!doctype|html)/i.test(text || '')) return true;
+  }
+  return false;
+}
+
+// 智能请求：支持 Bare v3（免 Key、完整支持 POST/GET/自定义请求头）、用户自定义反代与直连自动回退
 async function smartFetchJson(url, opts = {}, { preferProxy = false } = {}) {
   const customProxy = getCorsProxyBase();
-  const proxyList = customProxy ? [customProxy, ...DEFAULT_CORS_PROXIES] : DEFAULT_CORS_PROXIES;
-  const targets = preferProxy
-    ? [...proxyList.map((p) => ({ url: p + encodeURIComponent(url), label: p })), { url, label: '直连' }]
-    : [{ url, label: '直连' }, ...proxyList.map((p) => ({ url: p + encodeURIComponent(url), label: p }))];
+  const proxyEntries = customProxy ? [customProxy, ...DEFAULT_AUTH_PROXIES] : DEFAULT_AUTH_PROXIES;
+  const proxyTargets = proxyEntries.map((p) => buildProxyTarget(p, url));
+  const directTarget = { kind: 'direct', url, label: '直连' };
+  const targets = preferProxy ? [...proxyTargets, directTarget] : [directTarget, ...proxyTargets];
 
   let lastErr = null;
   for (const t of targets) {
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 14000);
+    const timer = setTimeout(() => ac.abort(), 16000);
     try {
-      const resp = await fetch(t.url, { ...opts, mode: 'cors', signal: ac.signal });
+      let resp;
+      let status;
+      if (t.kind === 'bare') {
+        const parsed = new URL(url);
+        const origHeaders = {};
+        if (opts.headers) {
+          for (const [k, v] of Object.entries(opts.headers)) origHeaders[k] = v;
+        }
+        const bareHeaders = {
+          Host: parsed.host,
+          Accept: 'application/json',
+          'User-Agent': 'QuartzSunrise/26.3',
+          ...origHeaders,
+        };
+        const method = (opts.method || 'GET').toUpperCase();
+        const bareFetchOpts = {
+          method,
+          mode: 'cors',
+          signal: ac.signal,
+          headers: {
+            'x-bare-url': url,
+            'x-bare-headers': JSON.stringify(bareHeaders),
+          },
+        };
+        if (opts.body !== undefined && method !== 'GET' && method !== 'HEAD') {
+          bareFetchOpts.body = opts.body;
+        }
+        resp = await fetch(`${t.base}/v3/`, bareFetchOpts);
+        const bareStatusHeader = resp.headers.get('x-bare-status');
+        status = bareStatusHeader ? parseInt(bareStatusHeader, 10) : resp.status;
+      } else {
+        resp = await fetch(t.url, { ...opts, mode: 'cors', signal: ac.signal });
+        status = resp.status;
+      }
       clearTimeout(timer);
       const text = await resp.text();
       let json = null;
       try { json = text ? JSON.parse(text) : {}; } catch {}
-      return { ok: resp.ok, status: resp.status, json, text, via: t.label };
+      // 若命中代理本身的限流/鉴权/HTML 报错页面，自动切换下一个节点
+      if (t.kind !== 'direct' && isProxyErrorBody(status, text, json)) {
+        lastErr = new Error(`代理 ${t.label} 返回异常状态 ${status}`);
+        continue;
+      }
+      const ok = status >= 200 && status < 300;
+      return { ok, status, json, text, via: t.label };
     } catch (e) {
       clearTimeout(timer);
       lastErr = e;

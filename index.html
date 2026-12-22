@@ -152,6 +152,11 @@
           <span data-i18n="nav.resources">模组与资源</span>
           <span class="qz-nav-badge" id="nav-res-count">0</span>
         </button>
+        <button class="qz-nav-item" data-qz-page="saves" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          <span>存档管理</span>
+          <span class="qz-nav-badge" id="nav-saves-count">0</span>
+        </button>
         <button class="qz-nav-item" data-qz-page="settings" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
           <span data-i18n="nav.settings">高级设置</span>
@@ -409,6 +414,29 @@
       </section>
 
       <!-- ── 4. 高级设置（对齐 Quartz RustMcPage + 壳层设置） ── -->
+      <section class="qz-page" id="qz-page-saves">
+        <div class="qz-page-head">
+          <div>
+            <h2>世界存档管理</h2>
+            <div class="qz-muted">查看本地 IndexedDB / VFS 世界存档，支持一键落盘、导出 .zip 备份、导入 PC 世界存档与删除</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="qz-btn sm" id="saves-refresh-btn" type="button">刷新列表</button>
+            <button class="qz-btn sm" id="saves-persist-now-btn" type="button">立即写入本地</button>
+            <button class="qz-btn sm primary" id="saves-import-btn" type="button">导入 .zip 存档</button>
+            <input type="file" id="saves-import-input" accept=".zip,application/zip" style="display:none">
+          </div>
+        </div>
+        <div class="qz-card" style="padding:14px 16px;margin-bottom:14px">
+          <div id="saves-stats-bar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"></div>
+          <div id="saves-import-status" class="qz-muted" style="font-size:12px;margin-top:8px"></div>
+        </div>
+        <div class="qz-card" style="padding:14px 16px">
+          <div style="font-weight:700;margin-bottom:10px">本地世界列表（/tmp/sunrise/saves/）</div>
+          <div id="saves-world-list" style="display:flex;flex-direction:column;gap:10px"></div>
+        </div>
+      </section>
+
       <section class="qz-page" id="qz-page-settings">
         <div class="qz-card qz-settings-card">
           <div class="qz-page-bar">
@@ -665,9 +693,10 @@
 <script type="importmap">
 { "imports": { "sr": "./sr-host.js?v=9682b4774a5e32ea" } }
 </script>
-<script type="module" src="./main.js?v=2acab3240bf6de96"></script>
-<script type="module" src="./accounts.js?v=1cacf4bfe8c83947"></script>
-<script type="module" src="./ui.js?v=43ba5dec259bb6c4"></script>
+<script type="module" src="./main.js?v=b07b8c82297e6eb4"></script>
+<script type="module" src="./accounts.js?v=446235ac49775d14"></script>
+<script type="module" src="./saves.js?v=a07a3e0d5a2ab479"></script>
+<script type="module" src="./ui.js?v=6e1ba25713b3e9b0"></script>
 <script type="module" src="./market.js?v=4ca794eb6a3b9690"></script>
 </body>
 </html>
