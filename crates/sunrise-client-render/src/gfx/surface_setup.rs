@@ -258,10 +258,14 @@ pub(super) async fn open_adapter(
                 | wgpu::Features::FLOAT32_FILTERABLE));
     #[cfg(target_arch = "wasm32")]
     let features = if info.backend == wgpu::Backend::BrowserWebGpu {
+        // Strip INDIRECT_FIRST_INSTANCE on BrowserWebGpu so terrain uses direct
+        // `draw_indexed` instead of emulated `multi_draw_indexed_indirect`
+        // (avoids Dawn/D3D12 ExecuteIndirect stretched-triangle vertex corruption).
         features
             - (wgpu::Features::TIMESTAMP_QUERY
                 | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
-                | wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES)
+                | wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES
+                | wgpu::Features::INDIRECT_FIRST_INSTANCE)
     } else {
         features
     };

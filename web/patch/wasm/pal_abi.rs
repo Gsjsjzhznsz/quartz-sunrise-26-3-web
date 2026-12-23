@@ -1164,7 +1164,7 @@ pub extern "C" fn sr_alloc_snapshot(buf: *mut u8, len: u32) -> usize {
 // Threads: slot table + pools + worker bootstrap exports
 // ---------------------------------------------------------------------------
 
-pub const MAX_THREADS: usize = 32;
+pub const MAX_THREADS: usize = 64;
 pub const WORKER_STACK_SIZE: usize = 1 << 20; // 1 MiB per worker (cheap default)
 pub const TLS_BLOCK_SIZE: usize = 1 << 16; // 64 KiB per worker
 

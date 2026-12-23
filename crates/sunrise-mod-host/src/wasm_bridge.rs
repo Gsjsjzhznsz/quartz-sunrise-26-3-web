@@ -234,15 +234,15 @@ fn put_lifecycle_context(w: &mut Writer, ctx: &LifecycleContext) {
 }
 
 fn put_screen_view(w: &mut Writer, screen: &ScreenView<'_>) {
+    // Horizon ABI v1 ScreenView layout (verified against equivalent.hmod hook 59):
+    // id, menu, title, rect, slots (usize -> u64 on wire), mouse, partial_tick.
     w.put_str(screen.id);
-    w.put_opt(screen.mod_screen);
     w.put_opt(screen.menu);
     w.put_opt(screen.title);
     w.put(&screen.rect);
-    w.put(&(screen.slots as u32));
+    w.put(&(screen.slots as u64));
     w.put(&screen.mouse);
     w.put(&screen.partial_tick);
-    w.put(screen.regions);
 }
 
 fn put_block_click(w: &mut Writer, click: &BlockClick<'_>) {
@@ -1827,7 +1827,6 @@ impl mod_api::Hooks for WasmBridgeMod {
         put_screen_view(&mut w, event.screen);
         w.put(&event.button);
         w.put(&event.modifiers);
-        w.put(&event.double_click);
         w.put(&event.cancelled);
         let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
         if let Some(reply) =
@@ -2320,16 +2319,18 @@ impl mod_api::Hooks for WasmBridgeMod {
         Flow::Continue
     }
 
-    fn player_tick_post(&self, host: HostSide<'_>, _event: &mut PlayerTickPostEvent) {
+    fn player_tick_post(&self, host: HostSide<'_>, event: &mut PlayerTickPostEvent) {
         if !self.has_hook(hook_id::PLAYER_TICK_POST) {
             return;
         }
+        let mut w = Writer::new();
+        w.put(&event.player);
         let scope = match host {
             HostSide::Server(s) => ActiveScope::from_server_mut(s),
             HostSide::Client(c) => ActiveScope::from_client_mut(c),
         };
         let _guard = ScopeGuard::push(scope);
-        let _ = self.call_hook_wire(hook_id::PLAYER_TICK_POST, &[]);
+        let _ = self.call_hook_wire(hook_id::PLAYER_TICK_POST, &w.into_bytes());
     }
 
     fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {

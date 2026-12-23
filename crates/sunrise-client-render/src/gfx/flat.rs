@@ -185,6 +185,14 @@ pub const MIN_SECTIONS: usize = 1600;
 /// frames without one draw flat only where `for_vanilla` says.
 /// `SUNRISE_FLAT_DRAWS=1` draws every frame flat, `0` none.
 pub fn wanted(adapter: &wgpu::Adapter, device: &wgpu::Device) -> bool {
+    // On BrowserWebGpu, default flat/packed vertex-pulling off unless explicitly
+    // forced with SUNRISE_FLAT_DRAWS=1 (avoids PACKED_BASE 0x10000000 clamping
+    // and stretched terrain triangles under Dawn).
+    if adapter.get_info().backend == wgpu::Backend::BrowserWebGpu
+        && std::env::var("SUNRISE_FLAT_DRAWS").as_deref() != Ok("1")
+    {
+        return false;
+    }
     std::env::var("SUNRISE_FLAT_DRAWS").as_deref() != Ok("0") && supported(adapter, device)
 }
 
