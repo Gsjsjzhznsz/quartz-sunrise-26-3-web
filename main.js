@@ -14,7 +14,7 @@ import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_
 import { wasmModManager } from './sr-wasm-mods.js?v=0d738b5c2644a7b8';
 import { createNetSab } from './sr-net-ipc.js?v=068c46c71ef66efa';
 import { CrashGuardian } from './crash-guardian.js?v=11958732ad6b174b';
-import * as glue from './out/sunrise_client.js?v=4bb05dc4c116f9f0';
+import * as glue from './out/sunrise_client.js?v=4f6ed38ba9446ca3';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
 
