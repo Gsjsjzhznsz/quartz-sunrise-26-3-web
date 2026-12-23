@@ -556,7 +556,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     });
                 }
             }
-            ok_unit()
+            Vec::new()
         }
         1171 => {
             // BlocksRegistrar::attach_block_part_tag(tag: String, kind: String, ...)
@@ -573,7 +573,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     }
                 });
             }
-            ok_unit()
+            Vec::new()
         }
         1181 => {
             // RecipeSerializersRegistrar::add_recipe_serializer(name: String, recipe_type: String, ...)
@@ -594,7 +594,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     );
                 }
             }
-            ok_unit()
+            Vec::new()
         }
         1182 => {
             // RecipeSerializersRegistrar::register_recipe_type(id: String)
@@ -605,7 +605,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     }
                 });
             }
-            ok_unit()
+            Vec::new()
         }
         1185 => {
             // CustomStatsRegistrar::register_custom_stat(id: String)
@@ -629,7 +629,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     });
                 }
             }
-            ok_unit()
+            Vec::new()
         }
         1188 => {
             // DefaultCapabilitiesRegistrar::block_fluids(block: BlockKey, fluids: ModFluidTanks)
@@ -642,7 +642,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     });
                 }
             }
-            ok_unit()
+            Vec::new()
         }
         1189 => {
             // DefaultCapabilitiesRegistrar::block_energy(block: BlockKey, energy: ModEnergyBuffer)
@@ -655,7 +655,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     });
                 }
             }
-            ok_unit()
+            Vec::new()
         }
         1205 => {
             // ItemsRegistrar::item_key(id: String) -> ItemKey
@@ -687,7 +687,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     });
                 }
             }
-            ok_unit()
+            Vec::new()
         }
         1207 => {
             // ItemsRegistrar::attach_item_part_tag(tag: String, kind: String, ...)
@@ -704,7 +704,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     }
                 });
             }
-            ok_unit()
+            Vec::new()
         }
         1213 => {
             // MenusRegistrar::attach_menu_part(menu: String, kind: String, ...)
@@ -721,7 +721,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     }
                 });
             }
-            ok_unit()
+            Vec::new()
         }
         1222 => {
             // SettingsRegistrar::register_setting(spec: SettingSpec) -> Result<SettingKey, SettingError>
