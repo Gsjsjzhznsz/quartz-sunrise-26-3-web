@@ -261,6 +261,13 @@ const CANONICAL_ID_TO_HOOK_NAME = {
 
 // Fallback guest opcode table (verified against Horizon ABI v1 789-hook layout)
 // used only if a `.hmod` strips its `*9hook_name` symbol.
+
+const HOOK_NAME_ALIASES = {
+  render_gui_post: ['render_gui_post', 'gui_render_post'],
+  render_gui_pre: ['render_gui_pre', 'gui_render_pre'],
+};
+const UNIT_REGISTRAR_OPS = new Set([1170, 1171, 1181, 1182, 1187, 1188, 1189, 1206, 1207, 1213]);
+
 const FALLBACK_HOOK_NAME_TO_OP = {
   register: 1,
   world_lifecycle: 2,
@@ -1151,8 +1158,27 @@ class WasmModManager {
     this._engineMemory = memory;
     this._scratchPtr = 0;
     this._scratchCap = 0;
+    this._hostOpHistory = new Map();
     this._engineBridge = {
-      handleHorizonHost: (_modId, op, reqBytes) => this._dispatchToEngine(op, reqBytes),
+      handleHorizonHost: (modId, op, reqBytes) => {
+        if (op === -253) {
+          const hist = this._hostOpHistory.get(modId);
+          if (hist && hist.length) {
+            this._log(`[wasm-mods] ${modId} panic 前最近宿主调用: ${hist.join(' -> ')}`);
+          }
+        }
+        let reply = this._dispatchToEngine(op, reqBytes);
+        if (UNIT_REGISTRAR_OPS.has(op) && reply && reply.byteLength === 1 && reply[0] === 0) {
+          reply = new Uint8Array(0);
+        }
+        if (op !== -253) {
+          let hist = this._hostOpHistory.get(modId);
+          if (!hist) { hist = []; this._hostOpHistory.set(modId, hist); }
+          hist.push(`op=${op}(req=${reqBytes ? reqBytes.byteLength : 0},rep=${reply ? reply.byteLength : 0})`);
+          if (hist.length > 8) hist.shift();
+        }
+        return reply;
+      },
       handleSunriseHost: () => new Uint8Array(0),
     };
     this._log('[wasm-mods] Horizon ABI v1 宿主协议已绑定到引擎 (sr_wasm_horizon_host)');
@@ -1273,7 +1299,10 @@ class WasmModManager {
         const eid = entry.id || entry.meta?.id;
         if (target && eid !== target) continue;
         if (entry.abiKind !== 'horizon-v1') continue;
-        if (hookName && Array.isArray(entry.hookNames) && entry.hookNames.includes(hookName)) return true;
+        if (hookName && Array.isArray(entry.hookNames)) {
+          const alts = HOOK_NAME_ALIASES[hookName] || [hookName];
+          if (alts.some((n) => entry.hookNames.includes(n))) return true;
+        }
         if (!hookName && Array.isArray(entry.horizonHooks) && entry.horizonHooks.includes(id)) return true;
       }
       return false;
@@ -1281,7 +1310,10 @@ class WasmModManager {
     for (const inst of this._mods.values()) {
       if (target && inst.id !== target) continue;
       if (inst.poisoned || inst.abiKind !== 'horizon-v1') continue;
-      if (hookName && inst.hookNames && inst.hookNames.has(hookName)) return true;
+      if (hookName && inst.hookNames) {
+        const alts = HOOK_NAME_ALIASES[hookName] || [hookName];
+        if (alts.some((n) => inst.hookNames.has(n))) return true;
+      }
       if (!hookName && inst.horizonHooks && inst.horizonHooks.has(id)) return true;
     }
     return false;
@@ -1294,8 +1326,10 @@ class WasmModManager {
     for (const inst of this._mods.values()) {
       if (target && inst.id !== target) continue;
       if (inst.poisoned || inst.abiKind !== 'horizon-v1') continue;
-      if (inst.hookNames && !inst.hookNames.has(hookName)) continue;
-      const op = inst.hookNameToOp ? inst.hookNameToOp.get(hookName) : FALLBACK_HOOK_NAME_TO_OP[hookName];
+      const alts = HOOK_NAME_ALIASES[hookName] || [hookName];
+      const matchedName = inst.hookNames ? alts.find((n) => inst.hookNames.has(n)) : hookName;
+      if (!matchedName) continue;
+      const op = inst.hookNameToOp ? inst.hookNameToOp.get(matchedName) : FALLBACK_HOOK_NAME_TO_OP[matchedName];
       if (op === undefined) continue;
       const reply = inst.callHook(op, reqBytes);
       if (reply !== null) lastReply = reply;
