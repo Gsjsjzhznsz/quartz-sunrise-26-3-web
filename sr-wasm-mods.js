@@ -1171,6 +1171,11 @@ class WasmModManager {
         if (UNIT_REGISTRAR_OPS.has(op) && reply && reply.byteLength === 1 && reply[0] === 0) {
           reply = new Uint8Array(0);
         }
+        // Horizon ABI v1 `SettingsRegistrar::register_setting` (op=1222) returns Result<(), SettingError> (1 byte [0]),
+        // whereas Sunrise's newer host encodes Ok(SettingKey(u32)) (5 bytes [0, ...]). Trim the 4-byte key for horizon-v1.
+        if (op === 1222 && reply && reply.byteLength === 5 && reply[0] === 0) {
+          reply = new Uint8Array([0]);
+        }
         if (op !== -253) {
           let hist = this._hostOpHistory.get(modId);
           if (!hist) { hist = []; this._hostOpHistory.set(modId, hist); }
