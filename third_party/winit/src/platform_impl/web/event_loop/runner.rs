@@ -521,7 +521,12 @@ impl Shared {
         }
         // At this point, we know this is a fresh set of events
         // Now we determine why new events are incoming, and handle the events
-        let start_cause = match (self.0.runner.borrow().maybe_runner())
+        let Ok(runner_ref) = self.0.runner.try_borrow() else {
+            self.0.events.borrow_mut().extend(events.into_iter().map(Into::into));
+            return;
+        };
+        let start_cause = match runner_ref
+            .maybe_runner()
             .unwrap_or_else(|| {
                 unreachable!("The runner cannot process events when it is not attached")
             })
@@ -531,6 +536,7 @@ impl Shared {
             // If we're in the exit state, don't do event processing
             None => return,
         };
+        drop(runner_ref);
         // Take the start event, then the events provided to this function, and run an iteration of
         // the event loop
         let start_event = Event::NewEvents(start_cause);
@@ -620,7 +626,7 @@ impl Shared {
 
         // Don't take events out of the queue if the loop is closed or the runner doesn't exist
         // If the runner doesn't exist and this method recurses, it will recurse infinitely
-        if !is_closed && self.0.runner.borrow().maybe_runner().is_some() {
+        if !is_closed && self.0.runner.try_borrow().map(|r| r.maybe_runner().is_some()).unwrap_or(false) {
             // Pre-fetch window commands to avoid having to wait until the next event loop cycle
             // and potentially block other threads in the meantime.
             for (_, window, runner) in self.0.all_canvases.borrow().iter() {
@@ -689,8 +695,10 @@ impl Shared {
             }
         };
 
-        if let RunnerEnum::Running(ref mut runner) = *self.0.runner.borrow_mut() {
-            runner.state = new_state;
+        if let Ok(mut guard) = self.0.runner.try_borrow_mut() {
+            if let RunnerEnum::Running(ref mut runner) = *guard {
+                runner.state = new_state;
+            }
         }
     }
 
@@ -707,7 +715,9 @@ impl Shared {
         *self.0.on_visibility_change.borrow_mut() = None;
         // Dropping the `Runner` drops the event handler closure, which will in
         // turn drop all `Window`s moved into the closure.
-        *self.0.runner.borrow_mut() = RunnerEnum::Destroyed;
+        if let Ok(mut guard) = self.0.runner.try_borrow_mut() {
+            *guard = RunnerEnum::Destroyed;
+        }
         for (_, canvas, _) in all_canvases {
             // In case any remaining `Window`s are still not dropped, we will need
             // to explicitly remove the event handlers associated with their canvases.
