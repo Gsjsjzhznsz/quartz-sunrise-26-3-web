@@ -11,9 +11,9 @@
 Error.stackTraceLimit = 100;
 
 import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close } from './sr-host.js?v=96c01989d0271bf6';
-import { wasmModManager } from './sr-wasm-mods.js?v=2bce591374a365f4';
+import { wasmModManager } from './sr-wasm-mods.js?v=0d738b5c2644a7b8';
 import { createNetSab } from './sr-net-ipc.js?v=068c46c71ef66efa';
-import { CrashGuardian } from './crash-guardian.js?v=90f477077a9bf2d1';
+import { CrashGuardian } from './crash-guardian.js?v=8d357aeaa310a2fb';
 import * as glue from './out/sunrise_client.js?v=4bb05dc4c116f9f0';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
@@ -3144,6 +3144,9 @@ default_enabled = false
       ];
       if (gfxBackend === 'webgl2') envs.push(['WGPU_BACKEND', 'gl']);
       else if (gfxBackend === 'webgpu') envs.push(['WGPU_BACKEND', 'webgpu']);
+      // Windows Dawn/D3D12 WebGPU 下 multidrawindirect 易出现地形顶点拉丝错乱，
+      // 默认开启 SUNRISE_FLAT_DRAWS=1 走计算着色器平坦索引绘制路径（绕过 indirect multi-draw 兼容问题）。
+      if (gfxBackend !== 'webgl2') envs.push(['SUNRISE_FLAT_DRAWS', '1']);
       for (const [k, v] of envs) {
         const a = seedStr(g, k), b = seedStr(g, v);
         g.sr_env_seed(a.p, a.n, b.p, b.n);

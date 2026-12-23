@@ -81,12 +81,26 @@ function initTerracottaUI() {
   if (urlInput) urlInput.value = saved.url;
   if (tokenInput) tokenInput.value = saved.token;
 
+  const normalizeWsUrl = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    try {
+      const u = new URL(s);
+      if (!u.pathname || u.pathname === '/') u.pathname = '/ws';
+      return u.toString();
+    } catch { return s; }
+  };
+
   const saveConfig = () => {
-    const url = (urlInput?.value || '').trim();
+    let url = (urlInput?.value || '').trim();
     const token = (tokenInput?.value || '').trim();
     if (url && !/^wss?:\/\//i.test(url)) {
       toast('桥接地址必须以 wss:// 或 ws:// 开头（例如 wss://your-domain/ws）');
       return false;
+    }
+    if (url) {
+      url = normalizeWsUrl(url);
+      if (urlInput) urlInput.value = url;
     }
     try {
       localStorage.setItem(STORAGE_TC_URL, url);

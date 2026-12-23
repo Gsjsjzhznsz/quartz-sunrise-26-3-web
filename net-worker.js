@@ -748,9 +748,15 @@ function handleLanOpen(requestedPort) {
   emitTcStatus();
 
   let wsUrl = tcBridgeUrl;
+  try {
+    const u = new URL(wsUrl);
+    if (!u.pathname || u.pathname === '/') u.pathname = '/ws';
+    wsUrl = u.toString();
+  } catch {}
   if (tcBridgeToken) {
     wsUrl += (wsUrl.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(tcBridgeToken);
   }
+  log(`陶瓦联机：正在连接桥接 ${wsUrl.split('?')[0]}（请求端口=${requestedPort || 0}）…`);
   let openResolved = false;
   try {
     const ws = new WebSocket(wsUrl);
@@ -783,6 +789,7 @@ function handleLanOpen(requestedPort) {
             finishLanOpen(true, tcState.port);
           }
         } else if (msg.type === 'host_error') {
+          log(`陶瓦联机开房失败：${msg.error || '桥接返回 host_error'}`);
           tcState = { state: 'error', code: '', port: 0, directAddr: '', terracotta: false, note: msg.error || '开房失败', guests: 0 };
           emitTcStatus();
           if (!openResolved) { openResolved = true; finishLanOpen(false, -3); }
@@ -828,6 +835,7 @@ function handleLanOpen(requestedPort) {
 
     ws.onerror = () => {
       emitTcLog('[桥接] WebSocket 连接出错');
+      log(`陶瓦桥接 WebSocket 连接失败：${wsUrl.split('?')[0]}`);
       if (!openResolved) {
         openResolved = true;
         tcState = { state: 'error', code: '', port: 0, directAddr: '', terracotta: false, note: '无法连接到陶瓦桥接服务', guests: 0 };

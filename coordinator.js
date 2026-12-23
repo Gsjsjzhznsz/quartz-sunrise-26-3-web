@@ -63,7 +63,17 @@ function replenishPrewarm() {
       }
     };
     w.onerror = onFail;
-    w.postMessage({ type: 'prewarm', module: mod, memory: mem, ctrl, netSab, modBundle });
+    const pTransfers = [];
+    let pNetPort = null;
+    if (netSab && netCtrlPort) {
+      try {
+        const nch = new MessageChannel();
+        pNetPort = nch.port1;
+        pTransfers.push(nch.port1);
+        netCtrlPort.postMessage({ type: 'add-port', port: nch.port2 }, [nch.port2]);
+      } catch {}
+    }
+    w.postMessage({ type: 'prewarm', module: mod, memory: mem, ctrl, netSab, netPort: pNetPort, modBundle }, pTransfers);
   } catch {
     prewarmInFlight = Math.max(0, prewarmInFlight - 1);
   }
@@ -406,7 +416,17 @@ function doSpawn(tid, isMainSpawn = false, attempt = 0) {
       w.postMessage({ type: 'run', tid, spawnPort: ch.port1 }, [ch.port1]);
       schedulePrewarm(600);
     } else {
-      w.postMessage({ tid, module: mod, memory: mem, ctrl, spawnPort: ch.port1, netSab, modBundle }, [ch.port1]);
+      const cTransfers = [ch.port1];
+      let cNetPort = null;
+      if (netSab && netCtrlPort) {
+        try {
+          const nch = new MessageChannel();
+          cNetPort = nch.port1;
+          cTransfers.push(nch.port1);
+          netCtrlPort.postMessage({ type: 'add-port', port: nch.port2 }, [nch.port2]);
+        } catch {}
+      }
+      w.postMessage({ tid, module: mod, memory: mem, ctrl, spawnPort: ch.port1, netSab, netPort: cNetPort, modBundle }, cTransfers);
     }
     const rec = { w, port: ch.port2, t0: Date.now(), isMainSpawn, warned: false };
     spawnWorkers.set(tid, rec);

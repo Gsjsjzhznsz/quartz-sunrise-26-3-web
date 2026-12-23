@@ -464,7 +464,14 @@ export class WasmModInstance {
             );
           }
         } catch {}
-        this._onLog(`[wasm-mods] ${this.id} hook(${op}) 返回错误：${errMsg}`);
+        if (!this._hookErrCounts) this._hookErrCounts = new Map();
+        const ek = `${op}:${errMsg}`;
+        const ec = (this._hookErrCounts.get(ek) || 0) + 1;
+        this._hookErrCounts.set(ek, ec);
+        if (ec === 1 || ec === 100 || ec % 2000 === 0) {
+          const suffix = ec > 1 ? `（已重复 ${ec} 次，后续自动折叠）` : '';
+          this._onLog(`[wasm-mods] ${this.id} hook(${op}) 返回错误：${errMsg}${suffix}`);
+        }
         return null;
       }
       if (outLen === 0) return new Uint8Array(0);
@@ -1173,7 +1180,7 @@ class WasmModManager {
         }
         // Horizon ABI v1 `SettingsRegistrar::register_setting` (op=1222) returns Result<(), SettingError> (1 byte [0]),
         // whereas Sunrise's newer host encodes Ok(SettingKey(u32)) (5 bytes [0, ...]). Trim the 4-byte key for horizon-v1.
-        if (op === 1222 && reply && reply.byteLength === 5 && reply[0] === 0) {
+        if (op === 1222 && reply && reply.byteLength >= 2 && reply[0] === 0) {
           reply = new Uint8Array([0]);
         }
         if (op !== -253) {

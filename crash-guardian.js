@@ -236,6 +236,13 @@ export class CrashGuardian {
       this._lastBootProgressAt = now;
     }
 
+    if (/\[hmod-panic\]|\[wasm-mods\]/i.test(line)) {
+      if (/\[hmod-panic\]/i.test(line) && !this._hmodPanicToasted) {
+        this._hmodPanicToasted = true;
+        this.showToast('⚠️ 检测到模组内部异常（已隔离，游戏继续运行）', line.trim().slice(0, 140), null);
+      }
+      return;
+    }
     if (FATAL_LOG_RE.test(line)) {
       this._pendingLogTrigger = this._pendingLogTrigger || line.trim();
       if (this._logDebounceTimer) clearTimeout(this._logDebounceTimer);
@@ -371,7 +378,7 @@ export class CrashGuardian {
       cause = panicLine || '主线程 futex_wait 超过 10 秒死锁保护。';
       advice = '建议点击「安全模式重启」（临时关闭光影与第三方模组），或尝试「单核模式重启」。';
       actions.singleCore = true;
-    } else if (/mod load refused|Duplicate mod id|unregistered recipe serializer|recipes? failed to load|block entity type .* is not a block|wasm-mods.*(?:失败|异常|✗)|dylink.*(?:fail|error)|poisoned|horizon-mod\.toml|sunrise-mod\.toml|uses\.json/i.test(combined)) {
+    } else if (/mod load refused|Duplicate mod id|unregistered recipe serializer|recipes? failed to load|block entity type .* is not a block|wasm-mods.*(?:失败|异常|✗)|dylink.*(?:fail|error)|poisoned|\[hmod-panic\]|wire_guest_generated|horizon-mod-api|horizon-mod\.toml|sunrise-mod\.toml|uses\.json/i.test(combined)) {
       code = 'MOD_FAULT';
       const isDup = /Duplicate mod id/i.test(combined);
       title = isDup
