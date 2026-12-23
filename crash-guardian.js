@@ -393,27 +393,27 @@ export class CrashGuardian {
       advice = suspectMod
         ? `建议点击「禁用模组「${suspectMod}」并重启」，或使用「安全模式重启」。`
         : '建议点击「安全模式重启（临时关闭全部第三方模组）」。';
-    } else if (/WebGPU.{0,24}(?:设备丢失|异常|错误|失败|不支持|device|error|lost|fault|panic|unsupported)|GPUDevice|device lost|BrowserWebGpu|requestDevice|requestAdapter|wgpu.*(?:error|panic|Unsupported)|surface.*lost|max_texture_array_layers/i.test(combined)) {
+    } else if (/worker-exit|worker-crash|进程异常退出|生成请求已发|应答超时|Worker 脚本加载或运行异常|嵌套 Worker .*初始化失败/i.test(combined)) {
+      code = 'WORKER_ABORT';
+      title = '后台引擎线程初始化或运行失败';
+      plainExplain = '负责加载世界/资源的后台线程未能正常启动或意外退出（常见于浏览器标签页线程配额不足或脚本加载中断）。';
+      cause = panicLine || rawMsg.split('\n')[0].slice(0, 220);
+      advice = '建议直接强刷页面重试，或点击「单核模式重启」以减少后台线程数量。';
+      actions.singleCore = true;
+    } else if (/启动加载长时间无响应|游戏画面已无响应|分配器.*冻结|楔死/i.test(combined)) {
+      code = 'RUNTIME_FREEZE';
+      title = '检测到游戏画面卡死 / 长时间无响应';
+      plainExplain = '游戏已持续较长时间没有刷新画面或加载进度停滞，通常是后台线程初始化失败、模组冲突或光影卡死导致。';
+      cause = rawMsg.split('\n')[0].slice(0, 220);
+      advice = '建议强刷重试、点击「安全模式重启」，或点「单核模式重启」。';
+      actions.singleCore = true;
+    } else if (/WebGPU.{0,24}(?:设备丢失|异常|错误|失败|不支持|device|error|lost|fault|panic|unsupported)|GPUDevice.{0,24}(?:lost|error|destroyed)|device lost|requestDevice.{0,24}(?:fail|error|null)|requestAdapter.{0,24}(?:fail|error|null)|wgpu.*(?:error|panic|Unsupported)|surface.*lost|max_texture_array_layers/i.test(rawMsg + '\n' + panicLine)) {
       code = 'WEBGPU_FAULT';
       title = '图形渲染异常（WebGPU 设备丢失）';
       plainExplain = '当前设备的 WebGPU 显卡驱动出现异常或被系统回收，导致画面中断。';
       cause = panicLine || 'WebGPU 渲染管线异常或设备丢失。';
       advice = '直接点击「切换 WebGL2 兼容模式重启」，可彻底绕过 WebGPU 兼容问题。';
       actions.webgl2 = true;
-    } else if (/启动加载长时间无响应|游戏画面已无响应|分配器.*冻结|楔死/i.test(combined)) {
-      code = 'RUNTIME_FREEZE';
-      title = '检测到游戏画面卡死 / 长时间无响应';
-      plainExplain = '游戏已持续较长时间没有刷新画面或加载进度停滞，通常是某个模组冲突、光影卡死或后台线程异常导致。';
-      cause = rawMsg.split('\n')[0].slice(0, 220);
-      advice = '您可以直接点击「安全模式重启」（临时关闭全部第三方模组与光影），或点「忽略继续等待」。';
-      actions.singleCore = true;
-    } else if (/worker-exit|worker-crash|进程异常退出|生成请求已发|应答超时/i.test(combined)) {
-      code = 'WORKER_ABORT';
-      title = '后台引擎线程异常退出';
-      plainExplain = '负责加载世界/资源的后台线程意外退出，导致游戏无法继续运行。';
-      cause = panicLine || rawMsg.split('\n')[0].slice(0, 200);
-      advice = '建议先试「安全模式重启」或「单核模式重启」。';
-      actions.singleCore = true;
     } else if (panicLine || /unreachable|RuntimeError/i.test(combined)) {
       code = 'RUST_PANIC';
       title = '游戏引擎内部异常（Panic）';
