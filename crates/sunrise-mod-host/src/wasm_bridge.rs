@@ -1464,7 +1464,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                             .or_else(|| s.client.map(|p| unsafe { (&*p).item_key(&id) }))
                             .flatten()
                     })
-                })
+                });
 
             w.put(&v);
             w.into_bytes()
@@ -1482,7 +1482,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                             .or_else(|| s.client.map(|p| unsafe { (&*p).player(uuid) }))
                             .flatten()
                     })
-                })
+                });
 
             w.put(&v);
             w.into_bytes()
@@ -1582,7 +1582,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                                 })
                             })
                     })
-                })
+                });
 
             w.put(&v);
             w.into_bytes()
