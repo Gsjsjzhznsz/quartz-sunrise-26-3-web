@@ -443,6 +443,7 @@ function handleWispPacket(type, sid, buf) {
 
 function drainSlotTx(slot) {
   if (!netSab) return;
+  if (localLanSlotToId.has(slot)) { drainLocalLanSlotTx(slot); return; }
   if (tcSlotToId.has(slot)) { drainTcSlotTx(slot); return; }
   if (!wispReady || !wispWs || wispWs.readyState !== WebSocket.OPEN) return;
   const sid = slotToStream.get(slot);
@@ -484,6 +485,10 @@ async function handleSlotConnect(slot) {
   const hostLen = Atomics.load(hdr, IDX_HOST_LEN) >>> 0;
   const host = dec.decode(tx.slice(0, Math.min(hostLen, 512)));
 
+  if (/^(127\.0\.0\.1|localhost|lan\.local)$/i.test(host) && typeof BroadcastChannel !== 'undefined') {
+    if (connectLocalLanClient(slot, host, port)) return;
+  }
+
   try {
     const ws = await ensureWispReady(timeoutMs || 8000);
     const sid = nextStreamId++;
@@ -507,6 +512,7 @@ async function handleSlotConnect(slot) {
 
 function handleSlotClose(slot) {
   if (!netSab || slot < 0 || slot >= NET_SLOT_COUNT) return;
+  if (localLanSlotToId.has(slot)) { handleLocalLanSlotClose(slot); return; }
   if (tcSlotToId.has(slot)) { handleTcSlotClose(slot); return; }
   const sid = slotToStream.get(slot);
   if (sid) {
@@ -617,6 +623,150 @@ let tcState = { state: 'idle', code: '', port: 0, directAddr: '', terracotta: fa
 const tcStreamsById = new Map(); // streamId -> slot
 const tcSlotToId = new Map();    // slot -> streamId
 
+// ─── 浏览器本机多标签页局域网直连通道（无外部陶瓦桥接时的自动兜底）──────────
+const LOCAL_LAN_PEER_ID = Math.random().toString(36).slice(2, 10);
+let localLanBc = null;
+let localLanHostingPort = 0;
+let nextLocalLanId = 1;
+const localLanStreamsById = new Map(); // streamKey -> { slot, role, peerId }
+const localLanSlotToId = new Map();    // slot -> streamKey
+
+function ensureLocalLanBc() {
+  if (localLanBc || typeof BroadcastChannel === 'undefined') return localLanBc;
+  try {
+    localLanBc = new BroadcastChannel('sr-lan-tunnel-v1');
+    localLanBc.onmessage = (ev) => {
+      const m = ev.data;
+      if (!m || m.from === LOCAL_LAN_PEER_ID) return;
+      if (m.type === 'lan_connect' && localLanHostingPort > 0 && Number(m.port) === localLanHostingPort) {
+        const slot = claimFreeSlotForTc();
+        if (slot < 0) {
+          localLanBc.postMessage({ type: 'lan_close', from: LOCAL_LAN_PEER_ID, to: m.from, key: m.key });
+          return;
+        }
+        localLanStreamsById.set(m.key, { slot, role: 'host', peerId: m.from });
+        localLanSlotToId.set(slot, m.key);
+        if (!pushAcceptedHandle(slot + 1)) {
+          handleLocalLanSlotClose(slot);
+          return;
+        }
+        localLanBc.postMessage({ type: 'lan_accept', from: LOCAL_LAN_PEER_ID, to: m.from, key: m.key });
+        emitTcLog(`[本机局域网] 新标签页房客已接入 (${m.key})`);
+        tcState.guests = localLanStreamsById.size;
+        emitTcStatus();
+      } else if (m.to === LOCAL_LAN_PEER_ID && m.type === 'lan_accept') {
+        const entry = localLanStreamsById.get(m.key);
+        if (entry && entry.role === 'client') {
+          entry.peerId = m.from;
+          entry.connected = true;
+          drainLocalLanSlotTx(entry.slot);
+        }
+      } else if (m.to === LOCAL_LAN_PEER_ID && m.type === 'lan_data') {
+        const entry = localLanStreamsById.get(m.key);
+        if (entry && m.bytes) {
+          writeRxToSlot(entry.slot, new Uint8Array(m.bytes));
+        }
+      } else if (m.to === LOCAL_LAN_PEER_ID && m.type === 'lan_close') {
+        const entry = localLanStreamsById.get(m.key);
+        if (entry) {
+          localLanStreamsById.delete(m.key);
+          localLanSlotToId.delete(entry.slot);
+          failSlot(entry.slot, ST_EOF, 0);
+          if (localLanHostingPort > 0) {
+            tcState.guests = localLanStreamsById.size;
+            emitTcStatus();
+          }
+        }
+      }
+    };
+  } catch {}
+  return localLanBc;
+}
+
+function connectLocalLanClient(slot, host, port) {
+  const bc = ensureLocalLanBc();
+  if (!bc || !netSab) return false;
+  const key = `${LOCAL_LAN_PEER_ID}:${nextLocalLanId++}`;
+  localLanStreamsById.set(key, { slot, role: 'client', peerId: null, connected: false });
+  localLanSlotToId.set(slot, key);
+  const { hdr } = slotViews(netSab, slot);
+  Atomics.store(hdr, IDX_TX_HEAD, 0);
+  Atomics.store(hdr, IDX_TX_TAIL, 0);
+  Atomics.store(hdr, IDX_STATE, ST_OPEN);
+  Atomics.store(hdr, IDX_REQ_ACK, 1);
+  Atomics.notify(hdr, IDX_REQ_ACK);
+  bc.postMessage({ type: 'lan_connect', from: LOCAL_LAN_PEER_ID, key, port: port | 0 });
+  log(`本机局域网通道建连 ${host}:${port} → ${key}`);
+  return true;
+}
+
+function drainLocalLanSlotTx(slot) {
+  if (!netSab || !localLanBc) return;
+  const key = localLanSlotToId.get(slot);
+  if (!key) return;
+  const entry = localLanStreamsById.get(key);
+  if (!entry) return;
+  const { hdr, tx } = slotViews(netSab, slot);
+  for (;;) {
+    const head = Atomics.load(hdr, IDX_TX_HEAD) >>> 0;
+    const tail = Atomics.load(hdr, IDX_TX_TAIL) >>> 0;
+    const avail = (tail - head) >>> 0;
+    if (avail === 0) break;
+    const chunk = Math.min(avail, 32768);
+    const out = new Uint8Array(chunk);
+    const start = head & NET_TX_MASK;
+    const first = Math.min(chunk, NET_TX_CAP - start);
+    out.set(tx.subarray(start, start + first), 0);
+    if (chunk > first) out.set(tx.subarray(0, chunk - first), first);
+    Atomics.store(hdr, IDX_TX_HEAD, (head + chunk) | 0);
+    Atomics.notify(hdr, IDX_TX_HEAD);
+    try {
+      localLanBc.postMessage({ type: 'lan_data', from: LOCAL_LAN_PEER_ID, to: entry.peerId || undefined, key, bytes: out });
+    } catch { break; }
+  }
+}
+
+function handleLocalLanSlotClose(slot) {
+  const key = localLanSlotToId.get(slot);
+  if (key) {
+    const entry = localLanStreamsById.get(key);
+    localLanSlotToId.delete(slot);
+    localLanStreamsById.delete(key);
+    if (localLanBc && entry) {
+      try { localLanBc.postMessage({ type: 'lan_close', from: LOCAL_LAN_PEER_ID, to: entry.peerId || undefined, key }); } catch {}
+    }
+    if (localLanHostingPort > 0) {
+      tcState.guests = localLanStreamsById.size;
+      emitTcStatus();
+    }
+  }
+  if (netSab) {
+    const { hdr } = slotViews(netSab, slot);
+    Atomics.store(hdr, IDX_STATE, ST_FREE);
+    Atomics.add(hdr, IDX_RX_NOTIFY, 1);
+    Atomics.notify(hdr, IDX_RX_NOTIFY);
+  }
+}
+
+function openLocalLanFallback(requestedPort, reasonNote) {
+  const port = (Number(requestedPort) > 0 && Number(requestedPort) < 65536) ? (Number(requestedPort) | 0) : 25565;
+  ensureLocalLanBc();
+  localLanHostingPort = port;
+  tcState = {
+    state: 'open',
+    code: '',
+    port,
+    directAddr: `127.0.0.1:${port}`,
+    terracotta: false,
+    localOnly: true,
+    note: reasonNote || `已启用浏览器本机局域网（同浏览器多标签页可直连 127.0.0.1:${port}；跨设备联机请在「陶瓦联机」页启动桥接服务）`,
+    guests: 0,
+  };
+  emitTcStatus();
+  log(`局域网已开放（浏览器本机模式）：端口=${port}（同浏览器其他标签页可直接输入 127.0.0.1:${port} 加入；跨设备联机需在「陶瓦联机」页启动桥接）`);
+  finishLanOpen(true, port);
+}
+
 function emitTcStatus() {
   try {
     self.postMessage({ type: 'terracotta-status', ...tcState, guests: tcStreamsById.size, bridgeUrl: tcBridgeUrl });
@@ -716,6 +866,14 @@ function handleTcSlotClose(slot) {
 }
 
 function cleanupTcHost(reason = '') {
+  localLanHostingPort = 0;
+  for (const [key, entry] of localLanStreamsById) {
+    if (entry.role === 'host') {
+      localLanStreamsById.delete(key);
+      localLanSlotToId.delete(entry.slot);
+      failSlot(entry.slot, ST_EOF, 0);
+    }
+  }
   for (const [sid, slot] of tcStreamsById) {
     tcSlotToId.delete(slot);
     failSlot(slot, ST_EOF, 0);
@@ -745,9 +903,7 @@ function handleLanClose() {
 
 function handleLanOpen(requestedPort) {
   if (!tcBridgeUrl || !/^wss?:\/\//i.test(tcBridgeUrl)) {
-    tcState = { state: 'error', code: '', port: 0, directAddr: '', terracotta: false, note: '请先在「陶瓦联机」页面配置桥接 WebSocket 地址', guests: 0 };
-    emitTcStatus();
-    finishLanOpen(false, -1);
+    openLocalLanFallback(requestedPort, '');
     return;
   }
   cleanupTcHost('');
@@ -841,20 +997,29 @@ function handleLanOpen(requestedPort) {
     };
 
     ws.onerror = () => {
-      emitTcLog('[桥接] WebSocket 连接出错');
-      log(`陶瓦桥接 WebSocket 连接失败：${wsUrl.split('?')[0]}`);
+      emitTcLog('[桥接] WebSocket 连接失败，自动回退至浏览器本机局域网模式');
+      log(`陶瓦桥接 ${wsUrl.split('?')[0]} 不可达，已自动回退为浏览器本机局域网模式`);
+      if (tcWs === ws) {
+        tcWs = null;
+      }
       if (!openResolved) {
         openResolved = true;
-        tcState = { state: 'error', code: '', port: 0, directAddr: '', terracotta: false, note: '无法连接到陶瓦桥接服务', guests: 0 };
-        emitTcStatus();
-        finishLanOpen(false, -3);
+        openLocalLanFallback(
+          requestedPort,
+          `陶瓦桥接未启动，已自动回退为浏览器本机局域网（同浏览器多标签页可连接 127.0.0.1:${requestedPort || 25565}；跨设备联机请先启动桥接服务）`
+        );
       }
     };
 
     ws.onclose = () => {
       if (tcWs === ws) {
-        if (!openResolved) { openResolved = true; finishLanOpen(false, -3); }
-        cleanupTcHost('桥接连接已断开');
+        tcWs = null;
+        if (!openResolved) {
+          openResolved = true;
+          openLocalLanFallback(requestedPort, '');
+        } else if (!localLanHostingPort) {
+          cleanupTcHost('桥接连接已断开');
+        }
       }
     };
   } catch (e) {
@@ -888,9 +1053,21 @@ function needsCorsProxy(urlStr) {
 }
 
 async function fetchViaBareV3(endpoint, method, urlStr, headersObj, bodyBytes) {
+  const fwdHeaders = Object.assign({}, headersObj || {});
+  try {
+    const u = new URL(urlStr);
+    const hasHost = Object.keys(fwdHeaders).some((k) => k.toLowerCase() === 'host');
+    if (!hasHost && u.host) fwdHeaders['Host'] = u.host;
+  } catch {}
+  if (!Object.keys(fwdHeaders).some((k) => k.toLowerCase() === 'accept')) {
+    fwdHeaders['Accept'] = '*/*';
+  }
+  if (!Object.keys(fwdHeaders).some((k) => k.toLowerCase() === 'user-agent')) {
+    fwdHeaders['User-Agent'] = 'Minecraft/26.3';
+  }
   const bareHeaders = {
     'X-Bare-URL': urlStr,
-    'X-Bare-Headers': JSON.stringify(headersObj),
+    'X-Bare-Headers': JSON.stringify(fwdHeaders),
   };
   const init = { method, headers: bareHeaders };
   if (method !== 'GET' && method !== 'HEAD' && bodyBytes && bodyBytes.byteLength > 0) {

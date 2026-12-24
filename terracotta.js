@@ -49,7 +49,7 @@ function renderTcStatus(st) {
   const s = st || window.__SR_TC_STATUS || { state: 'idle', code: '', port: 0, directAddr: '', terracotta: false, note: '', guests: 0 };
 
   if (badge) {
-    if (s.state === 'open') { badge.className = 'qz-badge ok'; badge.textContent = s.terracotta ? '陶瓦房间运行中' : '直连隧道运行中'; }
+    if (s.state === 'open') { badge.className = 'qz-badge ok'; badge.textContent = s.terracotta ? '陶瓦房间运行中' : (s.localOnly ? '浏览器本机局域网运行中' : '直连隧道运行中'); }
     else if (s.state === 'opening') { badge.className = 'qz-badge info'; badge.textContent = '正在申请陶瓦房间…'; }
     else if (s.state === 'error') { badge.className = 'qz-badge danger'; badge.textContent = '连接失败'; }
     else { badge.className = 'qz-badge dim'; badge.textContent = '未开房'; }

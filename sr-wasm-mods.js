@@ -229,8 +229,10 @@ const CANONICAL_ID_TO_HOOK_NAME = {
   62: 'screen_mouse_button_released_pre',
   72: 'screen_key_pressed_pre',
   73: 'screen_char_typed_pre',
+  74: 'screen_key_pressed_pre',
   77: 'compute_fov',
   91: 'mouse_scrolling',
+  92: 'screen_mouse_dragged_pre',
   104: 'living_entity_use_item_start',
   106: 'screen_mouse_scrolled_pre',
   115: 'mouse_button_pre',
@@ -246,18 +248,117 @@ const CANONICAL_ID_TO_HOOK_NAME = {
   148: 'gui_layer_post',
   333: 'client_tick_post',
   334: 'client_tick_pre',
+  360: 'client_tick_post',
+  361: 'client_tick_pre',
   462: 'item_attribute_modifier',
+  483: 'player_break_speed',
+  486: 'player_destroyed_block',
   497: 'player_break_speed',
+  519: 'render_gui_post',
   540: 'key_mapping_pre',
   541: 'left_click_empty',
+  542: 'render_gui_pre',
+  554: 'right_click_item',
   557: 'player_destroyed_block',
+  570: 'screen_render_pre',
   588: 'right_click_item',
+  592: 'use_item_on_block',
   595: 'screen_render_pre',
   674: 'render_gui_post',
   675: 'render_gui_pre',
   687: 'right_click_empty',
   737: 'use_item_on_block',
 };
+
+// Verified Horizon ABI v1 `horizon_hook(op)` dispatch table (byte-for-byte tested against equivalent.hmod).
+const VERIFIED_HORIZON_V1_OP = {
+  register: 1,
+  level_tick_pre: 9,
+  server_tick: 10,
+  level_tick_post: 12,
+  register_commands: 20,
+  menu_clicked: 22,
+  menu_closed: 23,
+  right_click_block: 25,
+  attack_entity: 31,
+  run_mod_command: 32,
+  player_tick_post: 41,
+  player_logged_in: 51,
+  player_logged_out: 52,
+  left_click_block: 57,
+  screen_render_post: 59,
+  screen_mouse_button_pressed_pre: 61,
+  screen_mouse_button_released_pre: 62,
+  screen_char_typed_pre: 73,
+  screen_key_pressed_pre: 74,
+  compute_fov: 77,
+  mouse_scrolling: 91,
+  screen_mouse_dragged_pre: 92,
+  living_entity_use_item_start: 104,
+  screen_mouse_scrolled_pre: 106,
+  mouse_button_pre: 115,
+  mouse_button_post: 116,
+  screen_key_released_pre: 120,
+  input_key: 125,
+  living_entity_use_item_tick: 133,
+  living_entity_use_item_stop: 135,
+  client_level_load: 141,
+  client_level_unload: 142,
+  gui_layer_pre: 147,
+  gui_layer_post: 148,
+  client_tick_post: 360,
+  client_tick_pre: 361,
+  item_attribute_modifier: 462,
+  player_break_speed: 483,
+  player_destroyed_block: 486,
+  render_gui_post: 519,
+  key_mapping_pre: 540,
+  left_click_empty: 541,
+  render_gui_pre: 542,
+  right_click_item: 554,
+  screen_render_pre: 570,
+  use_item_on_block: 592,
+};
+
+function prependHostSideZero(bytes) {
+  const out = new Uint8Array(4 + bytes.byteLength);
+  out.set(bytes, 4);
+  return out;
+}
+
+function adaptHorizonV1Payload(targetOp, incomingId, reqBytes) {
+  if (!reqBytes || reqBytes.byteLength === 0) return reqBytes;
+  const len = reqBytes.byteLength;
+  if (targetOp === 41 && len === 28) {
+    return prependHostSideZero(reqBytes);
+  }
+  if (targetOp === 25 && len >= 90) {
+    const dv = new DataView(reqBytes.buffer, reqBytes.byteOffset, len);
+    const w0 = dv.getUint32(0, true);
+    const w1 = dv.getUint32(4, true);
+    if (w0 > 1 || w1 > 1) return prependHostSideZero(reqBytes);
+  }
+  if (targetOp === 592 && incomingId === 737) {
+    return prependHostSideZero(reqBytes);
+  }
+  if (targetOp === 486 && incomingId === 557) {
+    return prependHostSideZero(reqBytes);
+  }
+  if (targetOp === 554 && incomingId === 588) {
+    return prependHostSideZero(reqBytes);
+  }
+  if (targetOp === 74 && incomingId === 72 && len >= 6) {
+    const out = reqBytes.slice();
+    const repeat = out[len - 6];
+    out[len - 6] = out[len - 5];
+    out[len - 5] = out[len - 4];
+    out[len - 4] = out[len - 3];
+    out[len - 3] = out[len - 2];
+    out[len - 2] = repeat;
+    return out;
+  }
+  return reqBytes;
+}
 
 // Fallback guest opcode table (verified against Horizon ABI v1 789-hook layout)
 // used only if a `.hmod` strips its `*9hook_name` symbol.
@@ -1341,8 +1442,7 @@ class WasmModManager {
       const alts = HOOK_NAME_ALIASES[hookName] || [hookName];
       const matchedName = inst.hookNames ? alts.find((n) => inst.hookNames.has(n)) : hookName;
       if (!matchedName) continue;
-      // Horizon ABI v1 的 horizon_hook(op) 必须使用规范 wire opcode（FALLBACK_HOOK_NAME_TO_OP），不可误用 HookId 枚举下标
-      const op = FALLBACK_HOOK_NAME_TO_OP[matchedName];
+      const op = VERIFIED_HORIZON_V1_OP[matchedName] ?? FALLBACK_HOOK_NAME_TO_OP[matchedName];
       if (op === undefined) continue;
       const reply = inst.callHook(op, reqBytes);
       if (reply !== null) lastReply = reply;
@@ -1367,14 +1467,19 @@ class WasmModManager {
         continue;
       }
       if (inst.abiKind !== 'horizon-v1') continue;
-      // 仅用订阅集合过滤是否派发，绝不把规范 horizon_hook opcode 错映射为 HookId 枚举下标
+      let matchedName = hookName;
       if (hookName && inst.hookNames) {
         const alts = HOOK_NAME_ALIASES[hookName] || [hookName];
-        if (!alts.some((n) => inst.hookNames.has(n))) continue;
+        matchedName = alts.find((n) => inst.hookNames.has(n)) || null;
+        if (!matchedName) continue;
       } else if (inst.horizonHooks && !inst.horizonHooks.has(id)) {
         continue;
       }
-      const reply = inst.callHook(id, reqBytes);
+      const targetOp = (matchedName && VERIFIED_HORIZON_V1_OP[matchedName] !== undefined)
+        ? VERIFIED_HORIZON_V1_OP[matchedName]
+        : id;
+      const adaptedBytes = adaptHorizonV1Payload(targetOp, id, reqBytes);
+      const reply = inst.callHook(targetOp, adaptedBytes);
       if (reply !== null) lastReply = reply;
     }
     return lastReply;

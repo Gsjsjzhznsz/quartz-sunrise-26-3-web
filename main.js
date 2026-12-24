@@ -11,9 +11,9 @@
 Error.stackTraceLimit = 100;
 
 import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close, sr_http_request, sr_http_read_more } from './sr-host.js?v=eeea723199fa4a16';
-import { wasmModManager } from './sr-wasm-mods.js?v=f117ab38416f8c47';
+import { wasmModManager } from './sr-wasm-mods.js?v=b7e490c35e09ebab';
 import { createNetSab } from './sr-net-ipc.js?v=13976601f75b26f8';
-import { CrashGuardian } from './crash-guardian.js?v=cb42fa876e597f51';
+import { CrashGuardian } from './crash-guardian.js?v=e585ed49876974c1';
 import * as glue from './out/sunrise_client.js?v=1f60150c4c764127';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
@@ -685,7 +685,7 @@ const dec = new TextDecoder('utf-8', { fatal: false });
 
 const workers = [];
 // SR_R21C: worker/coordinator 的 URL 戳从 main.js 自身 ?v=6eee34e7134a1ef0 派生（index.html
-// 引用 main.js?v=37f04a71ab8892d1<全局戳>）——部署换全局戳即同步刷新，杜绝硬编码旧戳被
+// 引用 main.js?v=576784c1b9fa9ec2<全局戳>）——部署换全局戳即同步刷新，杜绝硬编码旧戳被
 // Fastly 600s 缓存钉死（r20c/r21 探针曾因此跑旧 worker.js）。
 const SELF_STAMP = (import.meta.url.match(/[?&]v=([0-9a-f]{16})/) || ['', ''])[1];
 const workerUrl = new URL('./worker.js' + (SELF_STAMP ? `?v=${SELF_STAMP}` : ''), import.meta.url).href;

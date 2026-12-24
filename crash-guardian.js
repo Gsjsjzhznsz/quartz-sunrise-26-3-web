@@ -243,6 +243,19 @@ export class CrashGuardian {
       }
       return;
     }
+    if (/Recovered from an error:/i.test(line)) {
+      if (/fall-through switch|wgpu|webgpu|shader|naga/i.test(line)) {
+        if (!this._shaderRecoverToasted) {
+          this._shaderRecoverToasted = true;
+          this.showToast(
+            '⚠️ 光影包着色器与 WebGPU 不兼容（已自动恢复）',
+            '该光影使用了 WebGPU 暂未实现的 WGSL 语法，引擎已自动捕获恢复，游戏可继续运行；如需启用该光影可尝试切换光影或 WebGL2 模式。',
+            null
+          );
+        }
+      }
+      return;
+    }
     if (FATAL_LOG_RE.test(line)) {
       this._pendingLogTrigger = this._pendingLogTrigger || line.trim();
       if (this._logDebounceTimer) clearTimeout(this._logDebounceTimer);
