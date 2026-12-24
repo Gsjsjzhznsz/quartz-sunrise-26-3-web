@@ -1837,6 +1837,26 @@ pub fn build_compute(
     if exceeds_device_binding_limits(device, &entries, &name, notes) {
         return None;
     }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut layouter = naga::proc::Layouter::default();
+        if layouter.update(c.module.to_ctx()).is_ok() {
+            let mut wg_bytes: u32 = 0;
+            for (_, gv) in c.module.global_variables.iter() {
+                if gv.space == naga::AddressSpace::Workgroup {
+                    let sz = layouter[gv.ty].size;
+                    wg_bytes = wg_bytes.saturating_add((sz + 15) & !15);
+                }
+            }
+            let max_wg = device.limits().max_compute_workgroup_storage_size;
+            if wg_bytes > max_wg {
+                notes.push(format!(
+                    "{name}: skipped: workgroup storage {wg_bytes} bytes exceeds WebGPU limit {max_wg} bytes"
+                ));
+                return None;
+            }
+        }
+    }
     let created = checked(device, || {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some(&name),

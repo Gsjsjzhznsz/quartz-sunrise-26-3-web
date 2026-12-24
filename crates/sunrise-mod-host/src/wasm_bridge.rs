@@ -1248,8 +1248,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.into_bytes()
         }
         195 => {
-            // ConfigClientHost::setting_bool(key: String) -> Result<bool, SettingAccessError>
-            let res = r
+            // Horizon ABI v1: ConfigClientHost::setting_bool(key: String) -> Option<bool>
+            let v: Option<bool> = r
                 .take::<String>()
                 .ok()
                 .and_then(|name| lookup_setting_key(&name))
@@ -1259,22 +1259,14 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                             .map(|p| unsafe { (&*p).setting_bool(sk) })
                             .or_else(|| s.client.map(|p| unsafe { (&*p).setting_bool(sk) }))
                     })
-                });
-            match res {
-                Some(Ok(v)) => {
-                    w.put(&0u8);
-                    w.put(&v);
-                }
-                _ => {
-                    w.put(&1u8);
-                    w.put(&1u32); // SettingAccessError::UnknownKey
-                }
-            }
+                })
+                .and_then(|res| res.ok());
+            w.put(&v);
             w.into_bytes()
         }
         196 => {
-            // ConfigClientHost::setting_choice(key: String) -> Result<u32, SettingAccessError>
-            let res = r
+            // Horizon ABI v1: ConfigClientHost::setting_choice(key: String) -> Option<u32>
+            let v: Option<u32> = r
                 .take::<String>()
                 .ok()
                 .and_then(|name| lookup_setting_key(&name))
@@ -1284,22 +1276,14 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                             .map(|p| unsafe { (&*p).setting_choice(sk) })
                             .or_else(|| s.client.map(|p| unsafe { (&*p).setting_choice(sk) }))
                     })
-                });
-            match res {
-                Some(Ok(v)) => {
-                    w.put(&0u8);
-                    w.put(&v);
-                }
-                _ => {
-                    w.put(&1u8);
-                    w.put(&1u32);
-                }
-            }
+                })
+                .and_then(|res| res.ok());
+            w.put(&v);
             w.into_bytes()
         }
         197 => {
-            // ConfigClientHost::setting_f64(key: String) -> Result<f64, SettingAccessError>
-            let res = r
+            // Horizon ABI v1: ConfigClientHost::setting_f64(key: String) -> Option<f64>
+            let v: Option<f64> = r
                 .take::<String>()
                 .ok()
                 .and_then(|name| lookup_setting_key(&name))
@@ -1309,22 +1293,14 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                             .map(|p| unsafe { (&*p).setting_f64(sk) })
                             .or_else(|| s.client.map(|p| unsafe { (&*p).setting_f64(sk) }))
                     })
-                });
-            match res {
-                Some(Ok(v)) => {
-                    w.put(&0u8);
-                    w.put(&v);
-                }
-                _ => {
-                    w.put(&1u8);
-                    w.put(&1u32);
-                }
-            }
+                })
+                .and_then(|res| res.ok());
+            w.put(&v);
             w.into_bytes()
         }
         198 => {
-            // ConfigClientHost::setting_color(key: String) -> Result<u32, SettingAccessError>
-            let res = r
+            // Horizon ABI v1: ConfigClientHost::setting_color(key: String) -> Option<u32>
+            let v: Option<u32> = r
                 .take::<String>()
                 .ok()
                 .and_then(|name| lookup_setting_key(&name))
@@ -1334,17 +1310,9 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                             .map(|p| unsafe { (&*p).setting_color(sk) })
                             .or_else(|| s.client.map(|p| unsafe { (&*p).setting_color(sk) }))
                     })
-                });
-            match res {
-                Some(Ok(v)) => {
-                    w.put(&0u8);
-                    w.put(&v);
-                }
-                _ => {
-                    w.put(&1u8);
-                    w.put(&1u32);
-                }
-            }
+                })
+                .and_then(|res| res.ok());
+            w.put(&v);
             w.into_bytes()
         }
 
@@ -1580,6 +1548,21 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     })
                 });
 
+            w.put(&v);
+            w.into_bytes()
+        }
+        53 => {
+            // LivingHost::living(entity: EntityRef) -> Option<LivingRef>
+            let v = r.take::<EntityRef>().ok().and_then(|ent| {
+                with_scope(|s| {
+                    s.server_mut
+                        .map(|p| unsafe { (&*p).living(ent) })
+                        .or_else(|| s.server.map(|p| unsafe { (&*p).living(ent) }))
+                        .or_else(|| s.client_mut.map(|p| unsafe { (&*p).living(ent) }))
+                        .or_else(|| s.client.map(|p| unsafe { (&*p).living(ent) }))
+                        .flatten()
+                })
+            });
             w.put(&v);
             w.into_bytes()
         }

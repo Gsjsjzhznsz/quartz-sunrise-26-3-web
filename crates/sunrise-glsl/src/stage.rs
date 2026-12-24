@@ -837,16 +837,27 @@ pub fn lower_switch_fallthrough(module: &mut naga::Module) {
                         }
 
                         let mut accept = g.body;
-                        if g.fall_through {
-                            accept.push(
-                                Statement::Store {
-                                    pointer: ft_ptr,
-                                    value: lit_true,
-                                },
-                                span,
-                            );
-                        } else {
-                            accept.push(Statement::Break, span);
+                        let terminates = matches!(
+                            accept.last(),
+                            Some(
+                                Statement::Return { .. }
+                                    | Statement::Break
+                                    | Statement::Continue
+                                    | Statement::Kill
+                            )
+                        );
+                        if !terminates {
+                            if g.fall_through {
+                                accept.push(
+                                    Statement::Store {
+                                        pointer: ft_ptr,
+                                        value: lit_true,
+                                    },
+                                    span,
+                                );
+                            } else {
+                                accept.push(Statement::Break, span);
+                            }
                         }
                         loop_body.push(
                             Statement::If {
@@ -916,6 +927,15 @@ pub fn lower_switch_fallthrough(module: &mut naga::Module) {
     for (_, f) in module.functions.iter_mut() {
         if block_has_fallthrough_switch(&f.body) {
             lower_block(&mut f.body, &mut f.expressions, &mut f.local_variables, bool_ty);
+            // WGSL's Tint validator cannot always prove a lowered switch-loop
+            // returns on every path; append an unreachable zero-value return so
+            // non-void functions always satisfy WGSL's static return check.
+            if let Some(res) = &f.result {
+                if !matches!(f.body.last(), Some(Statement::Return { .. })) {
+                    let zero = f.expressions.append(Expression::ZeroValue(res.ty), Span::default());
+                    f.body.push(Statement::Return { value: Some(zero) }, Span::default());
+                }
+            }
         }
     }
     for ep in module.entry_points.iter_mut() {
