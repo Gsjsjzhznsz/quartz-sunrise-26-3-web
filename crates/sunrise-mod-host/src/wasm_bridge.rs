@@ -223,7 +223,7 @@ fn put_registration_context(w: &mut Writer, ctx: &RegistrationContext) {
     w.put(&0u8);
 }
 
-fn put_host_side(w: &mut Writer, host: HostSide<'_>) {
+fn put_host_side(w: &mut Writer, host: &HostSide<'_>) {
     let disc: u32 = match host {
         HostSide::Server(_) => 0,
         HostSide::Client(_) => 1,
@@ -713,7 +713,28 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         1211 => {
             // KeyMappingsRegistrar::register_key_mapping(mapping: KeyRegistration) -> ()
-            if let Ok(mapping) = r.take::<KeyRegistration>() {
+            if let (Ok(id), Ok(label), Ok(key), Ok(mod_bits), Ok(category)) = (
+                r.take::<String>(),
+                r.take::<String>(),
+                r.take::<String>(),
+                r.take::<u32>(),
+                r.take::<String>(),
+            ) {
+                let ctx_tag = r
+                    .take::<u32>()
+                    .ok()
+                    .or_else(|| r.take::<u8>().ok().map(u32::from))
+                    .unwrap_or(0);
+                let context = match ctx_tag {
+                    1 => mod_api::KeyConflictContext::InGame,
+                    2 => mod_api::KeyConflictContext::Gui,
+                    _ => mod_api::KeyConflictContext::Universal,
+                };
+                let mapping = KeyRegistration::new(&id, &key)
+                    .label(&label)
+                    .modifiers(mod_api::ClientModifiers::new(mod_bits))
+                    .category(&category)
+                    .context(context);
                 with_scope(|s| {
                     if let Some(p) = s.registrar {
                         unsafe { (&mut *p).register_key_mapping(mapping) };
@@ -1612,10 +1633,10 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             let v = r.take::<BlockState>().ok().and_then(|state| {
                 with_scope(|s| {
                     s.server_mut
-                        .and_then(|p| unsafe { (&*p).block_state_map_color(state) })
-                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).block_state_map_color(state) }))
-                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).block_state_map_color(state) }))
-                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).block_state_map_color(state) }))
+                        .and_then(|p| unsafe { (&*p).block_states().map_color(state) })
+                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).block_states().map_color(state) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).block_states().map_color(state) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).block_states().map_color(state) }))
                 })
             });
             w.put(&v);
@@ -1626,10 +1647,10 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             let v = r.take::<EntityRef>().ok().and_then(|entity| {
                 with_scope(|s| {
                     s.server_mut
-                        .and_then(|p| unsafe { (&*p).entity_block_position(entity) })
-                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).entity_block_position(entity) }))
-                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).entity_block_position(entity) }))
-                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).entity_block_position(entity) }))
+                        .and_then(|p| unsafe { entity.block_position(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.block_position(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.block_position(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.block_position(&*p) }))
                 })
             });
             w.put(&v);
@@ -1640,10 +1661,10 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             let v = r.take::<EntityRef>().ok().and_then(|entity| {
                 with_scope(|s| {
                     s.server_mut
-                        .and_then(|p| unsafe { (&*p).entity_eye_position(entity) })
-                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).entity_eye_position(entity) }))
-                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).entity_eye_position(entity) }))
-                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).entity_eye_position(entity) }))
+                        .and_then(|p| unsafe { entity.eye_position(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.eye_position(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.eye_position(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.eye_position(&*p) }))
                 })
             });
             w.put(&v);
@@ -1654,10 +1675,10 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             let v = r.take::<EntityRef>().ok().and_then(|entity| {
                 with_scope(|s| {
                     s.server_mut
-                        .and_then(|p| unsafe { (&*p).entity_tick_count(entity) })
-                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).entity_tick_count(entity) }))
-                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).entity_tick_count(entity) }))
-                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).entity_tick_count(entity) }))
+                        .and_then(|p| unsafe { entity.tick_count(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.tick_count(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.tick_count(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.tick_count(&*p) }))
                 })
             });
             w.put(&v);
@@ -1668,10 +1689,10 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             let v = match (r.take::<LevelRef>(), r.take::<[i32; 3]>()) {
                 (Ok(level), Ok(pos)) => with_scope(|s| {
                     s.server_mut
-                        .and_then(|p| unsafe { (&*p).level_block_state(level, pos) })
-                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).level_block_state(level, pos) }))
-                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).level_block_state(level, pos) }))
-                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).level_block_state(level, pos) }))
+                        .and_then(|p| unsafe { level.block_state(&*p, pos) })
+                        .or_else(|| s.server.and_then(|p| unsafe { level.block_state(&*p, pos) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { level.block_state(&*p, pos) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { level.block_state(&*p, pos) }))
                 }),
                 _ => None,
             };
@@ -1683,10 +1704,10 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             let v = r.take::<PlayerRef>().ok().and_then(|player| {
                 with_scope(|s| {
                     s.server_mut
-                        .and_then(|p| unsafe { (&*p).player_level(player) })
-                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).player_level(player) }))
-                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).player_level(player) }))
-                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).player_level(player) }))
+                        .and_then(|p| unsafe { player.level(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { player.level(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { player.level(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { player.level(&*p) }))
                 })
             });
             w.put(&v);
@@ -1697,10 +1718,10 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             let v = r.take::<PlayerRef>().ok().and_then(|player| {
                 with_scope(|s| {
                     s.server_mut
-                        .and_then(|p| unsafe { (&*p).player_dimension(player) })
-                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).player_dimension(player) }))
-                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).player_dimension(player) }))
-                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).player_dimension(player) }))
+                        .and_then(|p| unsafe { player.dimension(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { player.dimension(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { player.dimension(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { player.dimension(&*p) }))
                 })
             });
             w.put(&v);
@@ -1711,10 +1732,10 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             let v = r.take::<PlayerRef>().ok().and_then(|player| {
                 with_scope(|s| {
                     s.server_mut
-                        .and_then(|p| unsafe { (&*p).player_game_mode(player) })
-                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).player_game_mode(player) }))
-                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).player_game_mode(player) }))
-                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).player_game_mode(player) }))
+                        .and_then(|p| unsafe { player.game_mode(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { player.game_mode(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { player.game_mode(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { player.game_mode(&*p) }))
                 })
             });
             w.put(&v);
@@ -1926,7 +1947,7 @@ impl mod_api::Hooks for WasmBridgeMod {
             return Flow::Continue;
         }
         let mut w = Writer::new();
-        put_host_side(&mut w, host);
+        put_host_side(&mut w, &host);
         put_block_click(&mut w, event.click);
         w.put(&*event.use_block);
         w.put(&*event.use_item);
@@ -1965,7 +1986,7 @@ impl mod_api::Hooks for WasmBridgeMod {
             return Flow::Continue;
         }
         let mut w = Writer::new();
-        put_host_side(&mut w, host);
+        put_host_side(&mut w, &host);
         put_item_click(&mut w, event.click);
         w.put(&*event.cancellation_result);
         w.put(&event.cancelled);
@@ -2400,7 +2421,7 @@ impl mod_api::Hooks for WasmBridgeMod {
             return Flow::Continue;
         }
         let mut w = Writer::new();
-        put_host_side(&mut w, host);
+        put_host_side(&mut w, &host);
         put_block_click(&mut w, event.click);
         w.put(&event.phase);
         w.put(&*event.cancellation_result);
@@ -2529,7 +2550,7 @@ impl mod_api::Hooks for WasmBridgeMod {
             return;
         }
         let mut w = Writer::new();
-        put_host_side(&mut w, host);
+        put_host_side(&mut w, &host);
         w.put(&event.player);
         let scope = match host {
             HostSide::Server(s) => ActiveScope::from_server_mut(s),
@@ -2600,7 +2621,7 @@ impl mod_api::Hooks for WasmBridgeMod {
             return;
         }
         let mut w = Writer::new();
-        put_host_side(&mut w, host);
+        put_host_side(&mut w, &host);
         w.put(&event.pos);
         w.put(&event.state);
         w.put(&event.block_entity);
