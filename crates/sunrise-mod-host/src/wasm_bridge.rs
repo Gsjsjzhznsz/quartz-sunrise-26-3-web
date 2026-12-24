@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use mod_api::wire::{Reader, Writer};
 use mod_api::{
     AttackEntityEvent, BlockClick, BlockEntityPart, BlockEntityTypeKey, BlockKey, BlockPart,
-    BlockState, EntityRef, KeyRegistration, LevelRef,
+    BlockState, EntityRef, HostBlockStates, KeyRegistration, LevelRef,
     ClientHost, ClientLevelLoadEvent, ClientLevelUnloadEvent, ClientTickPostEvent,
     ClientTickPreEvent, ComputeFovEvent, Dist, DrawContext, ExperienceOrbMergeEvent, Flow,
     GuiLayerPostEvent, GuiLayerPreEvent, HookId, HostSide, Identifier, InputKeyEvent,
