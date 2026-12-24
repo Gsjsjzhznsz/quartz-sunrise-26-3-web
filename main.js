@@ -1828,15 +1828,15 @@ async function boot() {
     // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
-    const WASM_GZ_HASH = 'b000447017a7327e';
-    const WASM_CDN_TAG = 'wasm-b000447017a7327e-p6';
+    const WASM_GZ_HASH = '4af9a409e5f9432c';
+    const WASM_CDN_TAG = 'wasm-4af9a409e5f9432c-p6';
     const WASM_PARTS = [
-      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: 'effec1a10e19dd94', size: 4008402 },
-      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '15c973f5674d2851', size: 4008402 },
-      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '19ee6220f677d129', size: 4008402 },
-      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: 'b9fc3efb7b6c7c48', size: 4008402 },
-      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '624b76fdf9f4f224', size: 4008402 },
-      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: 'bcb37a176c264ed5', size: 4008402 }
+      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: 'f2ca8ee43d12704a', size: 4008176 },
+      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '3957b4cf26b4532a', size: 4008176 },
+      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '6bb0949cefd676b0', size: 4008176 },
+      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: 'd8ed8d9ab4279767', size: 4008176 },
+      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '63e58cdfb2ada781', size: 4008176 },
+      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '0afa2b3e766584f4', size: 4008175 }
     ];
     // 6×4MB 真·多线程并发分片下载器：
     // 1) 并行 HEAD 测速选出最快的 6 个 CDN 节点，将分片轮询分配到 Top-3 不同 CDN 域名并发拉取；
