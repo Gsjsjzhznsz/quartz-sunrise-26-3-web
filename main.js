@@ -1831,13 +1831,13 @@ async function boot() {
     const WASM_GZ_HASH = 'b000447017a7327e';
     const WASM_CDN_TAG = 'wasm-b000447017a7327e-p6';
     const WASM_PARTS = [
-  { url: './out/sunrise_client_bg.wasm.gz.part0?v=effec1a10e19dd94', cdnPath: 'out/sunrise_client_bg.wasm.gz.part0', size: 4008402 },
-  { url: './out/sunrise_client_bg.wasm.gz.part1?v=15c973f5674d2851', cdnPath: 'out/sunrise_client_bg.wasm.gz.part1', size: 4008402 },
-  { url: './out/sunrise_client_bg.wasm.gz.part2?v=19ee6220f677d129', cdnPath: 'out/sunrise_client_bg.wasm.gz.part2', size: 4008402 },
-  { url: './out/sunrise_client_bg.wasm.gz.part3?v=b9fc3efb7b6c7c48', cdnPath: 'out/sunrise_client_bg.wasm.gz.part3', size: 4008402 },
-  { url: './out/sunrise_client_bg.wasm.gz.part4?v=624b76fdf9f4f224', cdnPath: 'out/sunrise_client_bg.wasm.gz.part4', size: 4008402 },
-  { url: './out/sunrise_client_bg.wasm.gz.part5?v=bcb37a176c264ed5', cdnPath: 'out/sunrise_client_bg.wasm.gz.part5', size: 4008402 },
-];
+      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: 'effec1a10e19dd94', size: 4008402 },
+      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '15c973f5674d2851', size: 4008402 },
+      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '19ee6220f677d129', size: 4008402 },
+      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: 'b9fc3efb7b6c7c48', size: 4008402 },
+      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '624b76fdf9f4f224', size: 4008402 },
+      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: 'bcb37a176c264ed5', size: 4008402 }
+    ];
     // 6×4MB 真·多线程并发分片下载器：
     // 1) 并行 HEAD 测速选出最快的 6 个 CDN 节点，将分片轮询分配到 Top-3 不同 CDN 域名并发拉取；
     // 2) 桌面 6 并发 / 小内存 3 并发；任一分片超时或失败只重试该 4MB 分片并切下一 CDN/直连；
