@@ -10,9 +10,9 @@ import {
   sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply,
   sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close,
   sr_lan_open, sr_lan_accept, sr_lan_close,
-} from './sr-host.js?v=96c01989d0271bf6';
-import { wasmModManager } from './sr-wasm-mods.js?v=0d738b5c2644a7b8';
-import * as glue from './out/sunrise_client.js?v=4f6ed38ba9446ca3';
+} from './sr-host.js?v=eeea723199fa4a16';
+import { wasmModManager } from './sr-wasm-mods.js?v=f117ab38416f8c47';
+import * as glue from './out/sunrise_client.js?v=1f60150c4c764127';
 
 let ctrl = null;
 let spawnPort = null;

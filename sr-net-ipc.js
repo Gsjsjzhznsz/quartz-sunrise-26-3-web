@@ -11,7 +11,18 @@ export const NET_TX_MASK = NET_TX_CAP - 1;
 export const NET_SLOT_STRIDE = NET_HDR_BYTES + NET_RX_CAP + NET_TX_CAP;
 export const LAN_CTRL_OFFSET = NET_SLOT_COUNT * NET_SLOT_STRIDE;
 export const LAN_CTRL_BYTES = 256;
-export const NET_SAB_BYTES = LAN_CTRL_OFFSET + LAN_CTRL_BYTES;
+export const HTTP_CTRL_OFFSET = LAN_CTRL_OFFSET + LAN_CTRL_BYTES;
+export const HTTP_HDR_BYTES = 64;
+export const HTTP_REQ_CAP = 262144;
+export const HTTP_RESP_CAP = 4194304;
+export const NET_SAB_BYTES = HTTP_CTRL_OFFSET + HTTP_HDR_BYTES + HTTP_REQ_CAP + HTTP_RESP_CAP;
+
+export const HTTP_IDX_LOCK = 0;      // 0=idle, 1=busy
+export const HTTP_IDX_SEQ = 1;       // monotonic request seq
+export const HTTP_IDX_ACK = 2;       // Atomics.wait target (=seq when done)
+export const HTTP_IDX_REQ_LEN = 3;
+export const HTTP_IDX_RESP_LEN = 4;
+export const HTTP_IDX_ERR = 5;       // 0=ok, <0 error
 
 export const LAN_IDX_STATE = 0;      // 0=closed, 1=opening, 2=open, 3=error
 export const LAN_IDX_PORT = 1;       // >0 assigned port, <0 error code
@@ -332,4 +343,77 @@ export function srLanClose(netSab, netPort) {
   if (ch) {
     try { ch.postMessage({ type: 'lan-close' }); } catch {}
   }
+}
+
+
+// ─── 同步 HTTP(S) RPC 桥接（供 ureq-wasm-stub 访问微软/Mojang 在线服务）────────
+let _pendingHttpResp = null;
+
+export function httpViews(sab) {
+  const hdr = new Int32Array(sab, HTTP_CTRL_OFFSET, HTTP_HDR_BYTES >> 2);
+  const reqBuf = new Uint8Array(sab, HTTP_CTRL_OFFSET + HTTP_HDR_BYTES, HTTP_REQ_CAP);
+  const respBuf = new Uint8Array(sab, HTTP_CTRL_OFFSET + HTTP_HDR_BYTES + HTTP_REQ_CAP, HTTP_RESP_CAP);
+  return { hdr, reqBuf, respBuf };
+}
+
+export function srHttpRequest(memory, netSab, netPort, reqPtr, reqLen, respPtr, respCap) {
+  _pendingHttpResp = null;
+  const ch = getNetChannel(netPort);
+  if (!memory || !netSab || !ch) return -1;
+  const rlen = reqLen >>> 0;
+  if (rlen === 0 || rlen > HTTP_REQ_CAP) return -2;
+
+  const hv = httpViews(netSab);
+  const lockDeadline = performance.now() + 25000;
+  while (Atomics.compareExchange(hv.hdr, HTTP_IDX_LOCK, 0, 1) !== 0) {
+    const rem = Math.max(1, Math.min(50, (lockDeadline - performance.now()) | 0));
+    if (performance.now() >= lockDeadline) return -3;
+    try { Atomics.wait(hv.hdr, HTTP_IDX_LOCK, 1, rem); } catch { break; }
+  }
+
+  try {
+    const reqBytes = new Uint8Array(memory.buffer, reqPtr >>> 0, rlen);
+    hv.reqBuf.set(reqBytes, 0);
+    Atomics.store(hv.hdr, HTTP_IDX_REQ_LEN, rlen | 0);
+    Atomics.store(hv.hdr, HTTP_IDX_RESP_LEN, 0);
+    Atomics.store(hv.hdr, HTTP_IDX_ERR, 0);
+    const seq = ((Atomics.load(hv.hdr, HTTP_IDX_SEQ) + 1) | 0) || 1;
+    Atomics.store(hv.hdr, HTTP_IDX_SEQ, seq);
+    try {
+      ch.postMessage({ type: 'http-req', seq });
+    } catch {
+      return -4;
+    }
+
+    const deadline = performance.now() + 25000;
+    while (Atomics.load(hv.hdr, HTTP_IDX_ACK) !== seq) {
+      const rem = Math.max(1, Math.min(250, (deadline - performance.now()) | 0));
+      if (performance.now() >= deadline) return -5;
+      try { Atomics.wait(hv.hdr, HTTP_IDX_ACK, Atomics.load(hv.hdr, HTTP_IDX_ACK), rem); } catch { break; }
+    }
+
+    const err = Atomics.load(hv.hdr, HTTP_IDX_ERR);
+    if (err < 0) return err;
+    const respLen = Atomics.load(hv.hdr, HTTP_IDX_RESP_LEN) >>> 0;
+    if (respLen > HTTP_RESP_CAP) return -6;
+    const cap = respCap >>> 0;
+    if (respLen <= cap) {
+      new Uint8Array(memory.buffer, respPtr >>> 0, respLen).set(hv.respBuf.subarray(0, respLen));
+    } else {
+      _pendingHttpResp = hv.respBuf.slice(0, respLen);
+    }
+    return respLen | 0;
+  } finally {
+    Atomics.store(hv.hdr, HTTP_IDX_LOCK, 0);
+    Atomics.notify(hv.hdr, HTTP_IDX_LOCK, 1);
+  }
+}
+
+export function srHttpReadMore(memory, _netSab, respPtr, respCap) {
+  const buf = _pendingHttpResp;
+  _pendingHttpResp = null;
+  if (!memory || !buf) return -1;
+  const n = Math.min(buf.byteLength, respCap >>> 0);
+  new Uint8Array(memory.buffer, respPtr >>> 0, n).set(buf.subarray(0, n));
+  return n | 0;
 }

@@ -228,11 +228,11 @@ export class CrashGuardian {
     if (typeof line !== 'string' || !line) return;
     const now = Date.now();
 
-    if (/\[wasm-boot\]\s+L\d/i.test(line)) {
-      this._bootPhase = 'loading';
-      this._lastBootProgressAt = now;
-    } else if (/screen=Title|screen=World|screen=InGame|TitleScreen|Ready MouseInput/i.test(line)) {
+    if (/screen=Title|screen=World|screen=InGame|TitleScreen|Ready MouseInput|world renderer ready|startup handoff/i.test(line)) {
       this._bootPhase = 'ready';
+      this._lastBootProgressAt = now;
+    } else if (/\[wasm-boot\]|\[wasm-fs\]|\[wasm-vfs\]|\[wasm-mods\]|Sunrise:|live=\d+M/i.test(line)) {
+      if (this._bootPhase !== 'ready') this._bootPhase = 'loading';
       this._lastBootProgressAt = now;
     }
 
@@ -265,18 +265,18 @@ export class CrashGuardian {
       const now = Date.now();
 
       // 情况 1：卡在 Sunrise 启动加载屏（L3 并行加载无进展 ≥ 28 秒）
-      if (this._bootPhase === 'loading' && now - this._lastBootProgressAt >= 28000) {
+      if (this._bootPhase === 'loading' && now - this._lastBootProgressAt >= 60000) {
         if (!this._stallToastShown) {
           this._stallToastShown = true;
           this.showToast(
-            '⏳ 游戏加载已停滞超过 28 秒',
+            '⏳ 游戏加载已停滞超过 60 秒',
             '常见原因：内存上限偏低或某个 .hmod/.smod 模组阻塞了资源装载。',
             null,
             true
           );
         }
-        if (now - this._lastBootProgressAt >= 48000) {
-          this.reportFatal(new Error('启动加载长时间无响应（超过 48 秒停留在加载阶段）'), {
+        if (now - this._lastBootProgressAt >= 120000) {
+          this.reportFatal(new Error('启动加载长时间无响应（超过 120 秒停留在加载阶段）'), {
             source: 'splash-watchdog',
             nonFatal: true,
           });

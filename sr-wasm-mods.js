@@ -1341,7 +1341,8 @@ class WasmModManager {
       const alts = HOOK_NAME_ALIASES[hookName] || [hookName];
       const matchedName = inst.hookNames ? alts.find((n) => inst.hookNames.has(n)) : hookName;
       if (!matchedName) continue;
-      const op = inst.hookNameToOp ? inst.hookNameToOp.get(matchedName) : FALLBACK_HOOK_NAME_TO_OP[matchedName];
+      // Horizon ABI v1 的 horizon_hook(op) 必须使用规范 wire opcode（FALLBACK_HOOK_NAME_TO_OP），不可误用 HookId 枚举下标
+      const op = FALLBACK_HOOK_NAME_TO_OP[matchedName];
       if (op === undefined) continue;
       const reply = inst.callHook(op, reqBytes);
       if (reply !== null) lastReply = reply;
@@ -1353,15 +1354,26 @@ class WasmModManager {
     this._ensureWorkerInstantiated();
     const id = hookId | 0;
     const hookName = CANONICAL_ID_TO_HOOK_NAME[id] || null;
-    if (hookName) {
-      return this.callHookByName(hookName, reqBytes);
-    }
     const target = this._activeModId || null;
     let lastReply = null;
     for (const inst of this._mods.values()) {
       if (target && inst.id !== target) continue;
-      if (inst.poisoned || inst.abiKind !== 'horizon-v1') continue;
-      if (inst.horizonHooks && !inst.horizonHooks.has(id)) continue;
+      if (inst.poisoned) continue;
+      if (inst.abiKind === 'sunrise-v2') {
+        if (!hookName) continue;
+        if (inst.hookNames && !inst.hookNames.has(hookName)) continue;
+        const reply = inst.callHook(id, reqBytes);
+        if (reply !== null) lastReply = reply;
+        continue;
+      }
+      if (inst.abiKind !== 'horizon-v1') continue;
+      // 仅用订阅集合过滤是否派发，绝不把规范 horizon_hook opcode 错映射为 HookId 枚举下标
+      if (hookName && inst.hookNames) {
+        const alts = HOOK_NAME_ALIASES[hookName] || [hookName];
+        if (!alts.some((n) => inst.hookNames.has(n))) continue;
+      } else if (inst.horizonHooks && !inst.horizonHooks.has(id)) {
+        continue;
+      }
       const reply = inst.callHook(id, reqBytes);
       if (reply !== null) lastReply = reply;
     }

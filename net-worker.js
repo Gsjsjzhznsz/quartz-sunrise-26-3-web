@@ -9,7 +9,8 @@ import {
   LAN_IDX_STATE, LAN_IDX_PORT, LAN_IDX_OPEN_ACK, LAN_IDX_ACC_HEAD, LAN_IDX_ACC_TAIL, LAN_IDX_ACC_NOTIFY,
   LAN_RING_BASE, LAN_RING_CAP, LAN_RING_MASK,
   slotViews, lanViews,
-} from './sr-net-ipc.js?v=068c46c71ef66efa';
+  HTTP_IDX_ACK, HTTP_IDX_REQ_LEN, HTTP_IDX_RESP_LEN, HTTP_IDX_ERR, HTTP_RESP_CAP, httpViews,
+} from './sr-net-ipc.js?v=13976601f75b26f8';
 
 export const DEFAULT_WISP_NODES = [
   { id: 'mercury',      name: 'MercuryWorkshop 官方',  region: 'Global', url: 'wss://wisp.mercurywork.shop/' },
@@ -530,6 +531,7 @@ function bindPort(port) {
     else if (m.type === 'close') handleSlotClose(m.slot);
     else if (m.type === 'lan-open') handleLanOpen(m.port);
     else if (m.type === 'lan-close') handleLanClose();
+    else if (m.type === 'http-req') handleHttpRequest(m.seq);
     else if (m.type === 'add-port' && m.port) bindPort(m.port);
   };
 }
@@ -545,6 +547,7 @@ if (typeof BroadcastChannel !== 'undefined') {
       else if (m.type === 'close') handleSlotClose(m.slot);
     else if (m.type === 'lan-open') handleLanOpen(m.port);
     else if (m.type === 'lan-close') handleLanClose();
+    else if (m.type === 'http-req') handleHttpRequest(m.seq);
     };
   } catch {}
 }
@@ -558,6 +561,7 @@ self.onmessage = (e) => {
     if (m.pinnedUrl) pinnedUrl = String(m.pinnedUrl).trim();
     if (m.tcBridgeUrl) tcBridgeUrl = String(m.tcBridgeUrl).trim();
     if (m.tcBridgeToken) tcBridgeToken = String(m.tcBridgeToken).trim();
+    if (m.customCorsProxy) customCorsProxy = String(m.customCorsProxy).trim();
     if (m.port) bindPort(m.port);
     emitStatus();
     if (m.autoBench !== false) runBenchmark();
@@ -594,6 +598,8 @@ self.onmessage = (e) => {
     handleLanOpen(m.port);
   } else if (m.type === 'lan-close') {
     handleLanClose();
+  } else if (m.type === 'http-req') {
+    handleHttpRequest(m.seq);
   } else if (m.type === 'set-terracotta-bridge') {
     tcBridgeUrl = String(m.url || '').trim();
     tcBridgeToken = String(m.token || '').trim();
@@ -604,6 +610,7 @@ self.onmessage = (e) => {
 // ─── 陶瓦联机（Terracotta）WebSocket 反向隧道多路复用器 ──────────────────────
 const TC_OP_DATA = 0x02;
 let tcBridgeUrl = '';
+let customCorsProxy = '';
 let tcBridgeToken = '';
 let tcWs = null;
 let tcState = { state: 'idle', code: '', port: 0, directAddr: '', terracotta: false, note: '', guests: 0 };
@@ -857,3 +864,180 @@ function handleLanOpen(requestedPort) {
   }
 }
 
+
+
+// ─── 浏览器同步 HTTP(S) 代理（支持微软/Mojang 在线服务与 Bare v3 CORS 转发）────
+const BARE_V3_ENDPOINTS = [
+  'https://bare-server.fly.dev/v3/',
+];
+const MS_CORS_HOSTS = [
+  'minecraftservices.com',
+  'mojang.com',
+  'live.com',
+  'xboxlive.com',
+  'minecraft.net',
+];
+
+function needsCorsProxy(urlStr) {
+  try {
+    const h = new URL(urlStr).hostname.toLowerCase();
+    return MS_CORS_HOSTS.some((d) => h === d || h.endsWith('.' + d));
+  } catch {
+    return false;
+  }
+}
+
+async function fetchViaBareV3(endpoint, method, urlStr, headersObj, bodyBytes) {
+  const bareHeaders = {
+    'X-Bare-URL': urlStr,
+    'X-Bare-Headers': JSON.stringify(headersObj),
+  };
+  const init = { method, headers: bareHeaders };
+  if (method !== 'GET' && method !== 'HEAD' && bodyBytes && bodyBytes.byteLength > 0) {
+    init.body = bodyBytes;
+  }
+  const resp = await fetch(endpoint, init);
+  const status = parseInt(resp.headers.get('X-Bare-Status') || String(resp.status), 10) || resp.status;
+  const respHeaders = [];
+  const rawBareHdrs = resp.headers.get('X-Bare-Headers');
+  if (rawBareHdrs) {
+    try {
+      const parsed = JSON.parse(rawBareHdrs);
+      for (const [k, v] of Object.entries(parsed)) {
+        if (Array.isArray(v)) {
+          for (const item of v) respHeaders.push([k, String(item)]);
+        } else {
+          respHeaders.push([k, String(v)]);
+        }
+      }
+    } catch {}
+  } else {
+    resp.headers.forEach((v, k) => respHeaders.push([k, v]));
+  }
+  const body = new Uint8Array(await resp.arrayBuffer());
+  return { status, headers: respHeaders, body };
+}
+
+async function fetchViaCustomProxy(proxyTpl, method, urlStr, headersObj, bodyBytes) {
+  const target = proxyTpl.includes('{url}')
+    ? proxyTpl.replace('{url}', encodeURIComponent(urlStr))
+    : proxyTpl.replace(/\/+$/, '') + '/' + urlStr;
+  const init = { method, headers: headersObj };
+  if (method !== 'GET' && method !== 'HEAD' && bodyBytes && bodyBytes.byteLength > 0) {
+    init.body = bodyBytes;
+  }
+  const resp = await fetch(target, init);
+  const respHeaders = [];
+  resp.headers.forEach((v, k) => respHeaders.push([k, v]));
+  const body = new Uint8Array(await resp.arrayBuffer());
+  return { status: resp.status, headers: respHeaders, body };
+}
+
+async function fetchDirect(method, urlStr, headersObj, bodyBytes) {
+  const safeHeaders = {};
+  for (const [k, v] of Object.entries(headersObj)) {
+    const lk = k.toLowerCase();
+    if (lk === 'user-agent' || lk === 'host' || lk === 'content-length') continue;
+    safeHeaders[k] = v;
+  }
+  const init = { method, headers: safeHeaders };
+  if (method !== 'GET' && method !== 'HEAD' && bodyBytes && bodyBytes.byteLength > 0) {
+    init.body = bodyBytes;
+  }
+  const resp = await fetch(urlStr, init);
+  const respHeaders = [];
+  resp.headers.forEach((v, k) => respHeaders.push([k, v]));
+  const body = new Uint8Array(await resp.arrayBuffer());
+  return { status: resp.status, headers: respHeaders, body };
+}
+
+async function handleHttpRequest(seq) {
+  if (!netSab) return;
+  const hv = httpViews(netSab);
+  const finish = (errCode, respLen) => {
+    Atomics.store(hv.hdr, HTTP_IDX_ERR, errCode | 0);
+    Atomics.store(hv.hdr, HTTP_IDX_RESP_LEN, respLen | 0);
+    Atomics.store(hv.hdr, HTTP_IDX_ACK, seq | 0);
+    Atomics.notify(hv.hdr, HTTP_IDX_ACK);
+  };
+  try {
+    const rlen = Atomics.load(hv.hdr, HTTP_IDX_REQ_LEN) >>> 0;
+    const raw = hv.reqBuf.slice(0, rlen);
+    const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    const dec = new TextDecoder('utf-8');
+    const enc = new TextEncoder();
+    let off = 0;
+    const takeBytes = () => {
+      const len = dv.getUint32(off, true);
+      off += 4;
+      const s = raw.subarray(off, off + len);
+      off += len;
+      return s;
+    };
+    const method = dec.decode(takeBytes()).toUpperCase() || 'GET';
+    const urlStr = dec.decode(takeBytes());
+    const hdrCount = dv.getUint32(off, true);
+    off += 4;
+    const headersObj = {};
+    for (let i = 0; i < hdrCount; i++) {
+      const k = dec.decode(takeBytes());
+      const v = dec.decode(takeBytes());
+      headersObj[k] = v;
+    }
+    const bodyBytes = takeBytes();
+
+    let result = null;
+    const useProxyFirst = needsCorsProxy(urlStr);
+    const attempts = [];
+    if (useProxyFirst) {
+      if (customCorsProxy) attempts.push(() => fetchViaCustomProxy(customCorsProxy, method, urlStr, headersObj, bodyBytes));
+      for (const ep of BARE_V3_ENDPOINTS) attempts.push(() => fetchViaBareV3(ep, method, urlStr, headersObj, bodyBytes));
+      attempts.push(() => fetchDirect(method, urlStr, headersObj, bodyBytes));
+    } else {
+      attempts.push(() => fetchDirect(method, urlStr, headersObj, bodyBytes));
+      if (customCorsProxy) attempts.push(() => fetchViaCustomProxy(customCorsProxy, method, urlStr, headersObj, bodyBytes));
+      for (const ep of BARE_V3_ENDPOINTS) attempts.push(() => fetchViaBareV3(ep, method, urlStr, headersObj, bodyBytes));
+    }
+
+    let lastErr = null;
+    for (const fn of attempts) {
+      try {
+        result = await fn();
+        if (result) break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (!result) {
+      console.warn('[net-worker] HTTP bridge failed:', method, urlStr, lastErr);
+      finish(-10, 0);
+      return;
+    }
+
+    const encHdrs = result.headers.map(([k, v]) => [enc.encode(k), enc.encode(v)]);
+    let total = 8 + 4 + result.body.byteLength;
+    for (const [kb, vb] of encHdrs) total += 4 + kb.byteLength + 4 + vb.byteLength;
+    if (total > HTTP_RESP_CAP) {
+      finish(-11, 0);
+      return;
+    }
+    const out = new Uint8Array(total);
+    const odv = new DataView(out.buffer);
+    let w = 0;
+    odv.setUint32(w, result.status >>> 0, true); w += 4;
+    odv.setUint32(w, encHdrs.length >>> 0, true); w += 4;
+    for (const [kb, vb] of encHdrs) {
+      odv.setUint32(w, kb.byteLength >>> 0, true); w += 4;
+      out.set(kb, w); w += kb.byteLength;
+      odv.setUint32(w, vb.byteLength >>> 0, true); w += 4;
+      out.set(vb, w); w += vb.byteLength;
+    }
+    odv.setUint32(w, result.body.byteLength >>> 0, true); w += 4;
+    out.set(result.body, w); w += result.body.byteLength;
+    hv.respBuf.set(out, 0);
+    finish(0, w);
+  } catch (e) {
+    console.warn('[net-worker] handleHttpRequest exception:', e);
+    finish(-12, 0);
+  }
+}

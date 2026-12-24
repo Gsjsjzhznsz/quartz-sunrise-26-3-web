@@ -10,11 +10,11 @@
 // 完整的 wasm 调用栈（默认 10 帧不够定位引擎 panic）。
 Error.stackTraceLimit = 100;
 
-import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close } from './sr-host.js?v=96c01989d0271bf6';
-import { wasmModManager } from './sr-wasm-mods.js?v=0d738b5c2644a7b8';
-import { createNetSab } from './sr-net-ipc.js?v=068c46c71ef66efa';
-import { CrashGuardian } from './crash-guardian.js?v=11958732ad6b174b';
-import * as glue from './out/sunrise_client.js?v=4f6ed38ba9446ca3';
+import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close } from './sr-host.js?v=eeea723199fa4a16';
+import { wasmModManager } from './sr-wasm-mods.js?v=f117ab38416f8c47';
+import { createNetSab } from './sr-net-ipc.js?v=13976601f75b26f8';
+import { CrashGuardian } from './crash-guardian.js?v=cb42fa876e597f51';
+import * as glue from './out/sunrise_client.js?v=1f60150c4c764127';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
 
@@ -56,10 +56,11 @@ function initNetRelayWorker() {
     netWorker.onerror = (e) => {
       console.warn('[壳·联机] net-worker 异常:', e && e.message);
     };
-    let savedTcUrl = '', savedTcToken = '';
+    let savedTcUrl = '', savedTcToken = '', savedCorsProxy = '';
     try {
       savedTcUrl = localStorage.getItem('sr_tc_bridge_url_v1') || '';
       savedTcToken = localStorage.getItem('sr_tc_bridge_token_v1') || '';
+      savedCorsProxy = localStorage.getItem('sr_auth_cors_proxy') || '';
     } catch {}
     netWorker.postMessage({
       type: 'init',
@@ -68,6 +69,7 @@ function initNetRelayWorker() {
       pinnedUrl: savedPinned,
       tcBridgeUrl: savedTcUrl,
       tcBridgeToken: savedTcToken,
+      customCorsProxy: savedCorsProxy,
       autoBench: true,
     });
     window.SRTerracottaNet = {
@@ -1826,15 +1828,15 @@ async function boot() {
     // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
-    const WASM_GZ_HASH = 'a7827567f3871c42';
-    const WASM_CDN_TAG = 'wasm-a7827567f3871c42-p6';
+    const WASM_GZ_HASH = 'e51d2ec351f8763b';
+    const WASM_CDN_TAG = 'wasm-e51d2ec351f8763b-p6';
     const WASM_PARTS = [
-      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '30f9e9812015466b', size: 4000691 },
-      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '590f750cac3830aa', size: 4000691 },
-      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '5811ea2f2799cda1', size: 4000691 },
-      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '07abb4a6a1fd359e', size: 4000691 },
-      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: 'b718272cf8034ffd', size: 4000691 },
-      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: 'ba9e2f9f0b34f422', size: 4000689 }
+      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: 'b60413b325d93a61', size: 4007077 },
+      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '718990fb16102a2f', size: 4007077 },
+      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '759b4f3b39dcf2f1', size: 4007077 },
+      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: 'b629e5c6bc638da8', size: 4007077 },
+      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '1a9fc34c734f4a9f', size: 4007077 },
+      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '0c60c9ed787348fd', size: 4007074 }
     ];
     // 6×4MB 真·多线程并发分片下载器：
     // 1) 并行 HEAD 测速选出最快的 6 个 CDN 节点，将分片轮询分配到 Top-3 不同 CDN 域名并发拉取；
@@ -2173,7 +2175,7 @@ async function boot() {
         coordTransfers.push(cnch.port1);
         try { netWorker.postMessage({ type: 'add-port', port: cnch.port2 }, [cnch.port2]); } catch {}
       }
-      spawnCoordinator.postMessage({ type: 'init', module, memory, ctrl: spawnCtrl, workerUrl, telAddr, telSlots: 33, telStride: 4, opAddr, canaryAddr, lockLogAddr, netSab, netCtrlPort: coordNetPort, modBundle: wasmModManager.getWorkerBundle() }, coordTransfers);
+      spawnCoordinator.postMessage({ type: 'init', module, memory, ctrl: spawnCtrl, workerUrl, telAddr, telSlots: 65, telStride: 4, opAddr, canaryAddr, lockLogAddr, netSab, netCtrlPort: coordNetPort, modBundle: wasmModManager.getWorkerBundle() }, coordTransfers);
       window.SRCoordinator = spawnCoordinator;
     } catch (err) {
       console.warn('[壳] spawn 协调器创建失败，退回页面仲裁（嵌套 spawn 在主线程 join 期间会饿死）', err);
@@ -3145,8 +3147,8 @@ default_enabled = false
       if (gfxBackend === 'webgl2') envs.push(['WGPU_BACKEND', 'gl']);
       else if (gfxBackend === 'webgpu') envs.push(['WGPU_BACKEND', 'webgpu']);
       // Windows Dawn/D3D12 WebGPU 下 multidrawindirect 易出现地形顶点拉丝错乱，
-      // 默认开启 SUNRISE_FLAT_DRAWS=1 走计算着色器平坦索引绘制路径（绕过 indirect multi-draw 兼容问题）。
-      if (gfxBackend !== 'webgl2') envs.push(['SUNRISE_FLAT_DRAWS', '1']);
+      // WebGPU 禁用 flat storage-buffer vertex pulling 与 packed quads，避免 Dawn 顶点拉伸拉丝；引擎侧已禁用 INDIRECT_FIRST_INSTANCE 走直接 draw_indexed。
+      if (gfxBackend !== 'webgl2') envs.push(['SUNRISE_FLAT_DRAWS', '0'], ['SUNRISE_PACKED_QUADS', '0']);
       for (const [k, v] of envs) {
         const a = seedStr(g, k), b = seedStr(g, v);
         g.sr_env_seed(a.p, a.n, b.p, b.n);
