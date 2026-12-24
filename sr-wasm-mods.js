@@ -369,17 +369,6 @@ const HOOK_NAME_ALIASES = {
 };
 const UNIT_REGISTRAR_OPS = new Set([1170, 1171, 1181, 1182, 1187, 1188, 1189, 1206, 1207, 1211, 1213]);
 
-// Host-op remapping for `.hmod` binaries built against horizon-mod-api-cf44a09177ecda2c
-// (e.g. bundled equivalent.hmod) -> canonical c11fdac8 host-op table in wasm_bridge.rs.
-const CF44_TO_C11F_HOST_OP = {
-  154: 145,   // ClientInputClientHost::playing
-  238: 217,   // MenusClientHost::local_player
-  272: 250,   // ScreensClientHost::mod_screen
-  273: 251,   // ScreensClientHost::screen_title
-  1237: 1211, // KeyMappingsRegistrar::register_key_mapping
-  1248: 1222, // SettingsRegistrar::register_setting
-};
-
 const _CF44_MARKER = new TextEncoder().encode('horizon-mod-api-cf44a09177ecda2c');
 function detectHorizonAbiTag(wasmBytes) {
   if (!wasmBytes || wasmBytes.byteLength < _CF44_MARKER.length) return 'c11fdac8';
@@ -1302,17 +1291,13 @@ class WasmModManager {
             this._log(`[wasm-mods] ${modId} panic 前最近宿主调用: ${hist.join(' -> ')}`);
           }
         }
-        const inst = this._mods.get(modId);
-        const mappedOp = (inst && inst.abiTag === 'cf44a091' && CF44_TO_C11F_HOST_OP[op] !== undefined)
-          ? CF44_TO_C11F_HOST_OP[op]
-          : op;
-        let reply = this._dispatchToEngine(mappedOp, reqBytes);
-        if (UNIT_REGISTRAR_OPS.has(mappedOp) && reply && reply.byteLength === 1 && reply[0] === 0) {
+        let reply = this._dispatchToEngine(op, reqBytes);
+        if (UNIT_REGISTRAR_OPS.has(op) && reply && reply.byteLength === 1 && reply[0] === 0) {
           reply = new Uint8Array(0);
         }
         // Horizon ABI v1 `SettingsRegistrar::register_setting` (op=1222) returns Result<(), SettingError> (1 byte [0]),
         // whereas Sunrise's newer host encodes Ok(SettingKey(u32)) (5 bytes [0, ...]). Trim the 4-byte key for horizon-v1.
-        if (mappedOp === 1222 && reply && reply.byteLength >= 2 && reply[0] === 0) {
+        if (op === 1222 && reply && reply.byteLength >= 2 && reply[0] === 0) {
           reply = new Uint8Array([0]);
         }
         if (op !== -253) {

@@ -11,10 +11,10 @@
 Error.stackTraceLimit = 100;
 
 import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close, sr_http_request, sr_http_read_more } from './sr-host.js?v=eeea723199fa4a16';
-import { wasmModManager } from './sr-wasm-mods.js?v=816039a3b2e507ba';
+import { wasmModManager } from './sr-wasm-mods.js?v=c0be8621edf22886';
 import { createNetSab } from './sr-net-ipc.js?v=13976601f75b26f8';
 import { CrashGuardian } from './crash-guardian.js?v=e585ed49876974c1';
-import * as glue from './out/sunrise_client.js?v=edbc836c4813e180';
+import * as glue from './out/sunrise_client.js?v=b166fc431939ac55';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
 
@@ -1828,16 +1828,16 @@ async function boot() {
     // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
-    const WASM_GZ_HASH = '9233093edcf6fb31';
-    const WASM_CDN_TAG = 'wasm-9233093edcf6fb31-p6';
+    const WASM_GZ_HASH = 'b000447017a7327e';
+    const WASM_CDN_TAG = 'wasm-b000447017a7327e-p6';
     const WASM_PARTS = [
-      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: 'ea6b44f9f27486a2', size: 3987416 },
-      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '6e41c662acce136f', size: 3987416 },
-      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '94f1a972c1ea3761', size: 3987416 },
-      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '6b81f5a282a0addd', size: 3987416 },
-      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '52a36415190930e1', size: 3987416 },
-      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '3499d16a74ceeeb6', size: 3987414 }
-    ];
+  { url: './out/sunrise_client_bg.wasm.gz.part0?v=effec1a10e19dd94', cdnPath: 'out/sunrise_client_bg.wasm.gz.part0', size: 4008402 },
+  { url: './out/sunrise_client_bg.wasm.gz.part1?v=15c973f5674d2851', cdnPath: 'out/sunrise_client_bg.wasm.gz.part1', size: 4008402 },
+  { url: './out/sunrise_client_bg.wasm.gz.part2?v=19ee6220f677d129', cdnPath: 'out/sunrise_client_bg.wasm.gz.part2', size: 4008402 },
+  { url: './out/sunrise_client_bg.wasm.gz.part3?v=b9fc3efb7b6c7c48', cdnPath: 'out/sunrise_client_bg.wasm.gz.part3', size: 4008402 },
+  { url: './out/sunrise_client_bg.wasm.gz.part4?v=624b76fdf9f4f224', cdnPath: 'out/sunrise_client_bg.wasm.gz.part4', size: 4008402 },
+  { url: './out/sunrise_client_bg.wasm.gz.part5?v=bcb37a176c264ed5', cdnPath: 'out/sunrise_client_bg.wasm.gz.part5', size: 4008402 },
+];
     // 6×4MB 真·多线程并发分片下载器：
     // 1) 并行 HEAD 测速选出最快的 6 个 CDN 节点，将分片轮询分配到 Top-3 不同 CDN 域名并发拉取；
     // 2) 桌面 6 并发 / 小内存 3 并发；任一分片超时或失败只重试该 4MB 分片并切下一 CDN/直连；
