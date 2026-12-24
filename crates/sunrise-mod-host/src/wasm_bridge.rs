@@ -53,7 +53,7 @@ mod hook_id {
     pub const SCREEN_RENDER_POST: i32 = 59;
     pub const SCREEN_MOUSE_BUTTON_PRESSED_PRE: i32 = 61;
     pub const SCREEN_MOUSE_BUTTON_RELEASED_PRE: i32 = 62;
-    pub const SCREEN_KEY_PRESSED_PRE: i32 = 72;
+    pub const SCREEN_KEY_PRESSED_PRE: i32 = 74;
     pub const SCREEN_CHAR_TYPED_PRE: i32 = 73;
     pub const COMPUTE_FOV: i32 = 77;
     pub const MOUSE_SCROLLING: i32 = 91;
@@ -63,26 +63,26 @@ mod hook_id {
     pub const MOUSE_BUTTON_POST: i32 = 116;
     pub const SCREEN_KEY_RELEASED_PRE: i32 = 120;
     pub const INPUT_KEY: i32 = 125;
-    pub const SCREEN_MOUSE_DRAGGED_PRE: i32 = 127;
+    pub const SCREEN_MOUSE_DRAGGED_PRE: i32 = 92;
     pub const LIVING_ENTITY_USE_ITEM_TICK: i32 = 133;
     pub const LIVING_ENTITY_USE_ITEM_STOP: i32 = 135;
     pub const CLIENT_LEVEL_LOAD: i32 = 141;
     pub const CLIENT_LEVEL_UNLOAD: i32 = 142;
     pub const GUI_LAYER_PRE: i32 = 147;
     pub const GUI_LAYER_POST: i32 = 148;
-    pub const CLIENT_TICK_POST: i32 = 333;
-    pub const CLIENT_TICK_PRE: i32 = 334;
+    pub const CLIENT_TICK_POST: i32 = 360;
+    pub const CLIENT_TICK_PRE: i32 = 361;
     pub const ITEM_ATTRIBUTE_MODIFIER: i32 = 462;
-    pub const PLAYER_BREAK_SPEED: i32 = 497;
+    pub const PLAYER_BREAK_SPEED: i32 = 483;
     pub const KEY_MAPPING_PRE: i32 = 540;
     pub const LEFT_CLICK_EMPTY: i32 = 541;
-    pub const PLAYER_DESTROYED_BLOCK: i32 = 557;
-    pub const RIGHT_CLICK_ITEM: i32 = 588;
-    pub const SCREEN_RENDER_PRE: i32 = 595;
-    pub const RENDER_GUI_POST: i32 = 674;
-    pub const RENDER_GUI_PRE: i32 = 675;
+    pub const PLAYER_DESTROYED_BLOCK: i32 = 486;
+    pub const RIGHT_CLICK_ITEM: i32 = 554;
+    pub const SCREEN_RENDER_PRE: i32 = 570;
+    pub const RENDER_GUI_POST: i32 = 519;
+    pub const RENDER_GUI_PRE: i32 = 542;
     pub const RIGHT_CLICK_EMPTY: i32 = 687;
-    pub const USE_ITEM_ON_BLOCK: i32 = 737;
+    pub const USE_ITEM_ON_BLOCK: i32 = 592;
 }
 
 // ─── JS Host Bridge Imports (`sr` module) ────────────────────────────────────
@@ -224,6 +224,14 @@ fn put_registration_context(w: &mut Writer, ctx: &RegistrationContext) {
     w.put(&ctx.game_tests_enabled());
     // startup: Option<Arc<dyn StartupScreen>> -> None
     w.put(&0u8);
+}
+
+fn put_host_side(w: &mut Writer, host: HostSide<'_>) {
+    let disc: u32 = match host {
+        HostSide::Server(_) => 0,
+        HostSide::Client(_) => 1,
+    };
+    w.put(&disc);
 }
 
 fn put_lifecycle_context(w: &mut Writer, ctx: &LifecycleContext) {
@@ -1724,6 +1732,7 @@ impl mod_api::Hooks for WasmBridgeMod {
             return Flow::Continue;
         }
         let mut w = Writer::new();
+        put_host_side(&mut w, host);
         put_block_click(&mut w, event.click);
         w.put(&*event.use_block);
         w.put(&*event.use_item);
@@ -1762,6 +1771,7 @@ impl mod_api::Hooks for WasmBridgeMod {
             return Flow::Continue;
         }
         let mut w = Writer::new();
+        put_host_side(&mut w, host);
         put_item_click(&mut w, event.click);
         w.put(&*event.cancellation_result);
         w.put(&event.cancelled);
@@ -1878,8 +1888,8 @@ impl mod_api::Hooks for WasmBridgeMod {
         let mut w = Writer::new();
         put_screen_view(&mut w, event.screen);
         w.put_str(event.key);
-        w.put(&event.repeat);
         w.put(&event.modifiers);
+        w.put(&event.repeat);
         w.put(&event.cancelled);
         let _guard = ScopeGuard::push(ActiveScope::from_client_mut(host));
         if let Some(reply) = self.call_hook_wire(hook_id::SCREEN_KEY_PRESSED_PRE, &w.into_bytes()) {
@@ -2196,6 +2206,7 @@ impl mod_api::Hooks for WasmBridgeMod {
             return Flow::Continue;
         }
         let mut w = Writer::new();
+        put_host_side(&mut w, host);
         put_block_click(&mut w, event.click);
         w.put(&event.phase);
         w.put(&*event.cancellation_result);
@@ -2324,6 +2335,7 @@ impl mod_api::Hooks for WasmBridgeMod {
             return;
         }
         let mut w = Writer::new();
+        put_host_side(&mut w, host);
         w.put(&event.player);
         let scope = match host {
             HostSide::Server(s) => ActiveScope::from_server_mut(s),
@@ -2394,6 +2406,7 @@ impl mod_api::Hooks for WasmBridgeMod {
             return;
         }
         let mut w = Writer::new();
+        put_host_side(&mut w, host);
         w.put(&event.pos);
         w.put(&event.state);
         w.put(&event.block_entity);
