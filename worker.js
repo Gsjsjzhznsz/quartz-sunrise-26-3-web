@@ -9,7 +9,7 @@ import {
   sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov,
   sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply,
   sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close,
-  sr_lan_open, sr_lan_accept, sr_lan_close,
+  sr_lan_open, sr_lan_accept, sr_lan_close, sr_http_request, sr_http_read_more,
 } from './sr-host.js?v=eeea723199fa4a16';
 import { wasmModManager } from './sr-wasm-mods.js?v=f117ab38416f8c47';
 import * as glue from './out/sunrise_client.js?v=1f60150c4c764127';
@@ -95,7 +95,7 @@ function setupRuntime(module, memory, ctrlBuf, netSab, netPort, modBundle) {
     sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov,
     sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply,
     sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close,
-    sr_lan_open, sr_lan_accept, sr_lan_close,
+    sr_lan_open, sr_lan_accept, sr_lan_close, sr_http_request, sr_http_read_more,
   };
 
   const instance = new WebAssembly.Instance(module, imports);
