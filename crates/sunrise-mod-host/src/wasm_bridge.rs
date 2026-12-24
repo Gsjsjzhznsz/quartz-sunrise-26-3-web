@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use mod_api::wire::{Reader, Writer};
 use mod_api::{
     AttackEntityEvent, BlockClick, BlockEntityPart, BlockEntityTypeKey, BlockKey, BlockPart,
+    BlockState, EntityRef, KeyRegistration, LevelRef,
     ClientHost, ClientLevelLoadEvent, ClientLevelUnloadEvent, ClientTickPostEvent,
     ClientTickPreEvent, ComputeFovEvent, Dist, DrawContext, ExperienceOrbMergeEvent, Flow,
     GuiLayerPostEvent, GuiLayerPreEvent, HookId, HostSide, Identifier, InputKeyEvent,
@@ -202,10 +203,6 @@ impl<T: Copy> HandleTable<T> {
 }
 
 static BET_KEYS: HandleTable<BlockEntityTypeKey> = HandleTable::new();
-static BLOCK_KEYS: HandleTable<BlockKey> = HandleTable::new();
-static ITEM_KEYS: HandleTable<ItemKey> = HandleTable::new();
-static MENU_REFS: HandleTable<MenuRef> = HandleTable::new();
-static PLAYER_REFS: HandleTable<PlayerRef> = HandleTable::new();
 
 // ─── Manual Wire Encoders for Non-Wire Context/View Structs ──────────────────
 
@@ -540,7 +537,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                 if let Some(key) =
                     with_scope(|s| s.registrar.map(|p| unsafe { (&mut *p).block_key(&id) }))
                 {
-                    w.put(&BLOCK_KEYS.insert(key));
+                    w.put(&key);
                     return w.into_bytes();
                 }
             }
@@ -549,8 +546,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         1170 => {
             // BlocksRegistrar::attach_block_part(block: BlockKey, kind: String, ...)
-            if let (Ok(h), Ok(kind)) = (r.take::<u32>(), r.take::<String>()) {
-                if let Some(block) = BLOCK_KEYS.get(h) {
+            if let (Ok(block), Ok(kind)) = (r.take::<BlockKey>(), r.take::<String>()) {
+                {
                     with_scope(|s| {
                         if let Some(p) = s.registrar {
                             unsafe {
@@ -628,8 +625,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         1187 => {
             // DefaultCapabilitiesRegistrar::block_container(block: BlockKey, container: ModContainer)
-            if let (Ok(h), Ok(container)) = (r.take::<u32>(), r.take::<ModContainer>()) {
-                if let Some(block) = BLOCK_KEYS.get(h) {
+            if let (Ok(block), Ok(container)) = (r.take::<BlockKey>(), r.take::<ModContainer>()) {
+                {
                     with_scope(|s| {
                         if let Some(p) = s.registrar {
                             unsafe { (&mut *p).block_container(&block, container) };
@@ -641,8 +638,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         1188 => {
             // DefaultCapabilitiesRegistrar::block_fluids(block: BlockKey, fluids: ModFluidTanks)
-            if let (Ok(h), Ok(fluids)) = (r.take::<u32>(), r.take::<ModFluidTanks>()) {
-                if let Some(block) = BLOCK_KEYS.get(h) {
+            if let (Ok(block), Ok(fluids)) = (r.take::<BlockKey>(), r.take::<ModFluidTanks>()) {
+                {
                     with_scope(|s| {
                         if let Some(p) = s.registrar {
                             unsafe { (&mut *p).block_fluids(&block, fluids) };
@@ -654,8 +651,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         1189 => {
             // DefaultCapabilitiesRegistrar::block_energy(block: BlockKey, energy: ModEnergyBuffer)
-            if let (Ok(h), Ok(energy)) = (r.take::<u32>(), r.take::<ModEnergyBuffer>()) {
-                if let Some(block) = BLOCK_KEYS.get(h) {
+            if let (Ok(block), Ok(energy)) = (r.take::<BlockKey>(), r.take::<ModEnergyBuffer>()) {
+                {
                     with_scope(|s| {
                         if let Some(p) = s.registrar {
                             unsafe { (&mut *p).block_energy(&block, energy) };
@@ -671,7 +668,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                 if let Some(key) =
                     with_scope(|s| s.registrar.map(|p| unsafe { (&mut *p).item_key(&id) }))
                 {
-                    w.put(&ITEM_KEYS.insert(key));
+                    w.put(&key);
                     return w.into_bytes();
                 }
             }
@@ -680,8 +677,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         1206 => {
             // ItemsRegistrar::attach_item_part(item: ItemKey, kind: String, ...)
-            if let (Ok(h), Ok(kind)) = (r.take::<u32>(), r.take::<String>()) {
-                if let Some(item) = ITEM_KEYS.get(h) {
+            if let (Ok(item), Ok(kind)) = (r.take::<ItemKey>(), r.take::<String>()) {
+                {
                     with_scope(|s| {
                         if let Some(p) = s.registrar {
                             unsafe {
@@ -714,6 +711,17 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             }
             Vec::new()
         }
+        1211 => {
+            // KeyMappingsRegistrar::register_key_mapping(mapping: KeyRegistration) -> ()
+            if let Ok(mapping) = r.take::<KeyRegistration>() {
+                with_scope(|s| {
+                    if let Some(p) = s.registrar {
+                        unsafe { (&mut *p).register_key_mapping(mapping) };
+                    }
+                });
+            }
+            Vec::new()
+        }
         1213 => {
             // MenusRegistrar::attach_menu_part(menu: String, kind: String, ...)
             if let (Ok(menu), Ok(kind)) = (r.take::<String>(), r.take::<String>()) {
@@ -740,9 +748,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                 });
                 match res {
                     Some(Ok(_key)) => {
-                        w.put(&0u8);
-                        w.put(&1u32);
-                        return w.into_bytes();
+                        return ok_unit();
                     }
                     Some(Err(err)) => {
                         w.put(&1u8);
@@ -768,21 +774,17 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         1033 => {
             // DrawContext::item_model(item, model, at, size) -> bool
-            let ok = if let (Ok(h), Ok(model), Ok(at), Ok(size)) = (
-                r.take::<u32>(),
+            let ok = if let (Ok(item), Ok(model), Ok(at), Ok(size)) = (
+                r.take::<ItemKey>(),
                 r.take::<String>(),
                 r.take::<[f32; 2]>(),
                 r.take::<f32>(),
             ) {
-                ITEM_KEYS
-                    .get(h)
-                    .and_then(|item| {
-                        with_scope(|s| {
-                            s.draw
-                                .map(|p| unsafe { (&mut *p).item_model(item, &model, at, size) })
-                        })
-                    })
-                    .unwrap_or(false)
+                with_scope(|s| {
+                    s.draw
+                        .map(|p| unsafe { (&mut *p).item_model(item, &model, at, size) })
+                })
+                .unwrap_or(false)
             } else {
                 false
             };
@@ -845,17 +847,13 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         1038 => {
             // DrawContext::item(item, at, size) -> bool
-            let ok = if let (Ok(h), Ok(at), Ok(size)) =
-                (r.take::<u32>(), r.take::<[f32; 2]>(), r.take::<f32>())
+            let ok = if let (Ok(item), Ok(at), Ok(size)) =
+                (r.take::<ItemKey>(), r.take::<[f32; 2]>(), r.take::<f32>())
             {
-                ITEM_KEYS
-                    .get(h)
-                    .and_then(|item| {
-                        with_scope(|s| {
-                            s.draw.map(|p| unsafe { (&mut *p).item(item, at, size) })
-                        })
-                    })
-                    .unwrap_or(false)
+                with_scope(|s| {
+                    s.draw.map(|p| unsafe { (&mut *p).item(item, at, size) })
+                })
+                .unwrap_or(false)
             } else {
                 false
             };
@@ -1217,21 +1215,19 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
 
         // ── Menus & Players via Backend (217, 564..573, 916, 1028..1030) ─────
         217 => {
-            let h = with_scope(|s| {
+            let player = with_scope(|s| {
                 s.client_mut
                     .map(|p| unsafe { (&*p).local_player() })
                     .or_else(|| s.client.map(|p| unsafe { (&*p).local_player() }))
                     .flatten()
-            })
-            .map(|pr| PLAYER_REFS.insert(pr));
-            w.put(&h);
+            });
+            w.put(&player);
             w.into_bytes()
         }
         564 => {
             let v = r
-                .take::<u32>()
+                .take::<MenuRef>()
                 .ok()
-                .and_then(|h| MENU_REFS.get(h))
                 .and_then(|menu| {
                     with_scope(|s| {
                         s.server_mut
@@ -1255,9 +1251,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         565 => {
             let v = r
-                .take::<u32>()
+                .take::<MenuRef>()
                 .ok()
-                .and_then(|h| MENU_REFS.get(h))
                 .and_then(|menu| {
                     with_scope(|s| {
                         s.server_mut
@@ -1281,9 +1276,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         566 => {
             let v = r
-                .take::<u32>()
+                .take::<MenuRef>()
                 .ok()
-                .and_then(|h| MENU_REFS.get(h))
                 .and_then(|menu| {
                     with_scope(|s| {
                         s.server_mut
@@ -1307,8 +1301,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.into_bytes()
         }
         567 => {
-            let v = match (r.take::<u32>(), r.take::<u32>()) {
-                (Ok(h), Ok(slot)) => MENU_REFS.get(h).and_then(|menu| {
+            let v = match (r.take::<MenuRef>(), r.take::<u32>()) {
+                (Ok(menu), Ok(slot)) => ({
                     let slot = slot as usize;
                     with_scope(|s| {
                         s.server_mut
@@ -1334,9 +1328,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         568 => {
             let v = r
-                .take::<u32>()
+                .take::<MenuRef>()
                 .ok()
-                .and_then(|h| MENU_REFS.get(h))
                 .and_then(|menu| {
                     with_scope(|s| {
                         s.server_mut
@@ -1360,9 +1353,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         916 => {
             let ok = r
-                .take::<u32>()
+                .take::<MenuRef>()
                 .ok()
-                .and_then(|h| MENU_REFS.get(h))
                 .and_then(|menu| {
                     with_scope(|s| {
                         s.server_mut.and_then(|p| unsafe {
@@ -1375,10 +1367,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.into_bytes()
         }
         1028 => {
-            let ok = match (r.take::<u32>(), r.take::<Vec<MenuClick>>()) {
-                (Ok(h), Ok(clicks)) => MENU_REFS
-                    .get(h)
-                    .and_then(|menu| {
+            let ok = match (r.take::<MenuRef>(), r.take::<Vec<MenuClick>>()) {
+                (Ok(menu), Ok(clicks)) => ({
                         with_scope(|s| {
                             s.client_mut.and_then(|p| unsafe {
                                 Some(menu.click(&mut *p, &clicks))
@@ -1393,9 +1383,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         1029 => {
             let ok = r
-                .take::<u32>()
+                .take::<MenuRef>()
                 .ok()
-                .and_then(|h| MENU_REFS.get(h))
                 .and_then(|menu| {
                     with_scope(|s| {
                         s.client_mut.and_then(|p| unsafe {
@@ -1408,10 +1397,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.into_bytes()
         }
         1030 => {
-            let ok = match (r.take::<u32>(), r.take::<i32>()) {
-                (Ok(h), Ok(button)) => MENU_REFS
-                    .get(h)
-                    .and_then(|menu| {
+            let ok = match (r.take::<MenuRef>(), r.take::<i32>()) {
+                (Ok(menu), Ok(button)) => ({
                         with_scope(|s| {
                             s.client_mut.and_then(|p| unsafe {
                                 Some(menu.click_button(&mut *p, button))
@@ -1428,9 +1415,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         // ── Common Items & Players (29, 31, 60, 213, 638, 642, 643) ──────────
         29 => {
             let v = r
-                .take::<u32>()
+                .take::<ItemKey>()
                 .ok()
-                .and_then(|h| ITEM_KEYS.get(h))
                 .and_then(|item| {
                     with_scope(|s| {
                         s.server_mut
@@ -1458,7 +1444,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                             .flatten()
                     })
                 })
-                .map(|k| ITEM_KEYS.insert(k));
+
             w.put(&v);
             w.into_bytes()
         }
@@ -1476,7 +1462,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                             .flatten()
                     })
                 })
-                .map(|pr| PLAYER_REFS.insert(pr));
+
             w.put(&v);
             w.into_bytes()
         }
@@ -1494,9 +1480,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         638 => {
             let v = r
-                .take::<u32>()
+                .take::<PlayerRef>()
                 .ok()
-                .and_then(|h| PLAYER_REFS.get(h))
                 .and_then(|player| {
                     with_scope(|s| {
                         s.server_mut
@@ -1525,9 +1510,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         642 => {
             let v = r
-                .take::<u32>()
+                .take::<PlayerRef>()
                 .ok()
-                .and_then(|h| PLAYER_REFS.get(h))
                 .and_then(|player| {
                     with_scope(|s| {
                         s.server_mut
@@ -1555,9 +1539,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         643 => {
             let v = r
-                .take::<u32>()
+                .take::<PlayerRef>()
                 .ok()
-                .and_then(|h| PLAYER_REFS.get(h))
                 .and_then(|player| {
                     with_scope(|s| {
                         s.server_mut
@@ -1579,8 +1562,219 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                             })
                     })
                 })
-                .map(|m| MENU_REFS.insert(m));
+
             w.put(&v);
+            w.into_bytes()
+        }
+
+
+        // ── Config, World, Entities, Players, ConfigFiles (20, 178, 188, 273, 327, 341, 381, 466, 640, 641, 672, 1047, 1048, 1120..1123, 1133) ──
+        20 => {
+            // ConfigHost::dimension() -> String
+            let dim = with_scope(|s| {
+                s.server_mut
+                    .map(|p| unsafe { (&*p).dimension().to_owned() })
+                    .or_else(|| s.server.map(|p| unsafe { (&*p).dimension().to_owned() }))
+                    .or_else(|| s.client_mut.map(|p| unsafe { (&*p).dimension().to_owned() }))
+                    .or_else(|| s.client.map(|p| unsafe { (&*p).dimension().to_owned() }))
+                    .unwrap_or_else(|| "minecraft:overworld".to_owned())
+            });
+            w.put(&dim);
+            w.into_bytes()
+        }
+        178 => {
+            // ClientViewClientHost::camera_type() -> CameraType
+            let v = with_scope(|s| {
+                s.client_mut
+                    .map(|p| unsafe { (&*p).camera_type() })
+                    .or_else(|| s.client.map(|p| unsafe { (&*p).camera_type() }))
+            });
+            if let Some(ct) = v {
+                w.put(&ct);
+            } else {
+                w.put(&0u8);
+            }
+            w.into_bytes()
+        }
+        188 => {
+            // ClientViewClientHost::camera_entity() -> Option<EntityRef>
+            let v = with_scope(|s| {
+                s.client_mut
+                    .map(|p| unsafe { (&*p).camera_entity() })
+                    .or_else(|| s.client.map(|p| unsafe { (&*p).camera_entity() }))
+                    .flatten()
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        273 => {
+            // BlockStatesBackend::block_state_map_color(state: BlockState) -> Option<u8>
+            let v = r.take::<BlockState>().ok().and_then(|state| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { (&*p).block_state_map_color(state) })
+                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).block_state_map_color(state) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).block_state_map_color(state) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).block_state_map_color(state) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        327 => {
+            // EntitiesBackend::entity_block_position(entity: EntityRef) -> Option<[i32; 3]>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { (&*p).entity_block_position(entity) })
+                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).entity_block_position(entity) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).entity_block_position(entity) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).entity_block_position(entity) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        341 => {
+            // EntitiesBackend::entity_eye_position(entity: EntityRef) -> Option<[f64; 3]>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { (&*p).entity_eye_position(entity) })
+                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).entity_eye_position(entity) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).entity_eye_position(entity) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).entity_eye_position(entity) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        381 => {
+            // EntitiesBackend::entity_tick_count(entity: EntityRef) -> Option<i32>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { (&*p).entity_tick_count(entity) })
+                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).entity_tick_count(entity) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).entity_tick_count(entity) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).entity_tick_count(entity) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        466 => {
+            // LevelsBackend::level_block_state(level: LevelRef, pos: [i32; 3]) -> Option<BlockState>
+            let v = match (r.take::<LevelRef>(), r.take::<[i32; 3]>()) {
+                (Ok(level), Ok(pos)) => with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { (&*p).level_block_state(level, pos) })
+                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).level_block_state(level, pos) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).level_block_state(level, pos) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).level_block_state(level, pos) }))
+                }),
+                _ => None,
+            };
+            w.put(&v);
+            w.into_bytes()
+        }
+        640 => {
+            // PlayersBackend::player_level(player: PlayerRef) -> Option<LevelRef>
+            let v = r.take::<PlayerRef>().ok().and_then(|player| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { (&*p).player_level(player) })
+                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).player_level(player) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).player_level(player) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).player_level(player) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        641 => {
+            // PlayersBackend::player_dimension(player: PlayerRef) -> Option<Identifier>
+            let v = r.take::<PlayerRef>().ok().and_then(|player| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { (&*p).player_dimension(player) })
+                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).player_dimension(player) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).player_dimension(player) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).player_dimension(player) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        672 => {
+            // PlayersBackend::player_game_mode(player: PlayerRef) -> Option<GameMode>
+            let v = r.take::<PlayerRef>().ok().and_then(|player| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { (&*p).player_game_mode(player) })
+                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).player_game_mode(player) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).player_game_mode(player) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).player_game_mode(player) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        1047 | 1048 => {
+            // DrawContext::push_clip / pop_clip -> ()
+            Vec::new()
+        }
+        1120 => {
+            // ConfigFiles::read(scope: u8, path: String) -> Result<Vec<u8>, ConfigFileError>
+            let _scope = r.take::<u8>().ok();
+            if let Ok(rel) = r.take::<String>() {
+                let clean = rel.trim_start_matches('/').replace("..", "");
+                let full = std::path::PathBuf::from("/tmp/sunrise/config").join(clean);
+                if let Ok(bytes) = std::fs::read(&full) {
+                    w.put(&0u8); // Ok
+                    w.put(&bytes);
+                    return w.into_bytes();
+                }
+            }
+            // Err(ConfigFileError::NotFound) -> tag 1 (Err) + variant 0 (NotFound)
+            w.put(&1u8);
+            w.put(&0u8);
+            w.into_bytes()
+        }
+        1121 => {
+            // ConfigFiles::write(scope: u8, path: String, bytes: Vec<u8>) -> Result<(), ConfigFileError>
+            let _scope = r.take::<u8>().ok();
+            if let (Ok(rel), Ok(bytes)) = (r.take::<String>(), r.take::<Vec<u8>>()) {
+                let clean = rel.trim_start_matches('/').replace("..", "");
+                let full = std::path::PathBuf::from("/tmp/sunrise/config").join(clean);
+                if let Some(parent) = full.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::write(&full, &bytes);
+            }
+            ok_unit()
+        }
+        1122 => {
+            // ConfigFiles::list(...) -> Result<Vec<ConfigEntry>, ConfigFileError>
+            w.put(&0u8); // Ok
+            w.put(&0u32); // empty Vec
+            w.into_bytes()
+        }
+        1123 => {
+            // ConfigFiles::stat(scope: u8, path: String) -> Result<Option<ConfigStat>, ConfigFileError>
+            w.put(&0u8); // Ok
+            w.put(&0u8); // None
+            w.into_bytes()
+        }
+        1133 => {
+            // Players::acting_player() -> Option<PlayerRef>
+            let player = with_scope(|s| {
+                s.client_mut
+                    .map(|p| unsafe { (&*p).local_player() })
+                    .or_else(|| s.client.map(|p| unsafe { (&*p).local_player() }))
+                    .flatten()
+            });
+            w.put(&player);
             w.into_bytes()
         }
 

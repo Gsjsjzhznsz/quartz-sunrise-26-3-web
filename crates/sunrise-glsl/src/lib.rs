@@ -47,7 +47,7 @@ pub use directives::run_directives;
 pub use located::{Error, Expanded, Location, describe, shader_message};
 use located::{Lines, Origin};
 pub use macros::Macros;
-pub use stage::{BindingMap, Source, compile_stage};
+pub use stage::{BindingMap, Source, compile_stage, lower_switch_fallthrough};
 
 /// What a program's pipeline gives it, beyond its [`Glue`].
 pub struct Inputs<'a> {
@@ -2357,9 +2357,16 @@ fn compile(
 ) -> Result<(naga::Module, naga::valid::ModuleInfo), Vec<Error>> {
     let options = glsl_options(stage, limits);
     let text = code.text();
-    let module = Frontend::default().parse(&options, text).map_err(|e| {
+    #[allow(unused_mut)]
+    let mut module = Frontend::default().parse(&options, text).map_err(|e| {
         code.errors_in(stage, &e, |kind, line| format!("({}): {kind}", line.trim()))
     })?;
+    #[cfg(target_arch = "wasm32")]
+    {
+        stage::lower_wgsl_unsupported_relational(&mut module);
+        stage::lower_switch_fallthrough(&mut module);
+    }
+    let module = module;
     let info = Validator::new(ValidationFlags::all(), Capabilities::all())
         .validate(&module)
         .map_err(|e| {

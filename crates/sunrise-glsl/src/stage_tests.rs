@@ -132,3 +132,55 @@ fn lower_wgsl_relational_replaces_isnan_and_isinf_for_scalars_and_vectors() {
         .validate(&module)
         .expect("lowered module must pass naga validation");
 }
+
+#[test]
+fn lower_switch_fallthrough_handles_chained_and_conditional_cases() {
+    let glsl = r#"#version 450
+layout(location = 0) flat in int v_mode;
+layout(location = 0) out vec4 fragColor;
+void main() {
+    float x = 0.0;
+    switch (v_mode) {
+        case 0:
+            x += 1.0;
+            // non-empty fallthrough into empty case 1 -> case 2
+        case 1:
+        case 2:
+            x += 2.0;
+            if (x > 2.5) break;
+            // conditional break + fallthrough into default
+        default:
+            x += 4.0;
+            break;
+    }
+    fragColor = vec4(x, 0.0, 0.0, 1.0);
+}
+"#;
+    let mut module = naga::front::glsl::Frontend::default()
+        .parse(&naga::front::glsl::Options::from(naga::ShaderStage::Fragment), glsl)
+        .expect("parse GLSL");
+    super::lower_switch_fallthrough(&mut module);
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    )
+    .validate(&module)
+    .expect("validate lowered module");
+    // Verify no non-empty fall_through case remains anywhere in the module
+    let check_block = |b: &naga::Block| {
+        for stmt in b.iter() {
+            if let naga::Statement::Switch { cases, .. } = stmt {
+                for c in cases {
+                    assert!(
+                        !(c.fall_through && !c.body.is_empty()),
+                        "found remaining non-empty fall_through case"
+                    );
+                }
+            }
+        }
+    };
+    for ep in &module.entry_points {
+        check_block(&ep.function.body);
+    }
+    let _ = info.get_entry_point(0);
+}

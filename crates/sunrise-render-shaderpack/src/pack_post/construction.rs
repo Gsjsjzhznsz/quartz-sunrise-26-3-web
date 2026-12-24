@@ -3886,7 +3886,7 @@ where
 fn create_naga_shader_module(
     device: &wgpu::Device,
     label: &str,
-    module: naga::Module,
+    #[allow(unused_mut)] mut module: naga::Module,
 ) -> wgpu::ShaderModule {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -3897,17 +3897,32 @@ fn create_naga_shader_module(
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let wgsl = naga::valid::Validator::new(
+        lower_switch_fallthrough_for_wgsl(&mut module);
+        let wgsl = match naga::valid::Validator::new(
             naga::valid::ValidationFlags::empty(),
             naga::valid::Capabilities::all(),
         )
         .validate(&module)
-        .ok()
-        .and_then(|info| {
-            naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
-                .ok()
-        })
-        .map(|body| format!("diagnostic(off, derivative_uniformity);\n{}", sanitize_wgsl_for_safari(&body)));
+        {
+            Ok(info) => match naga::back::wgsl::write_string(
+                &module,
+                &info,
+                naga::back::wgsl::WriterFlags::empty(),
+            ) {
+                Ok(body) => Some(format!(
+                    "diagnostic(off, derivative_uniformity);\n{}",
+                    sanitize_wgsl_for_safari(&body)
+                )),
+                Err(err) => {
+                    log::warn!("Sunrise shaderpack WGSL emit failed [{label}]: {err:?}");
+                    None
+                }
+            },
+            Err(err) => {
+                log::warn!("Sunrise shaderpack Naga validate failed [{label}]: {err:?}");
+                None
+            }
+        };
 
         if let Some(wgsl) = wgsl {
             let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -3949,10 +3964,70 @@ fn create_naga_shader_module(
             return shader;
         }
 
-        device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        // Avoid panicking inside wgpu's webgpu backend on un-emittable Naga IR;
+        // emit an invalid-but-non-panicking empty WGSL module under a validation error scope
+        // so the pipeline build gracefully skips instead of aborting the WebGPU device.
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let fallback = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
-            source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
-        })
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed("")),
+        });
+        let fut = validation.pop();
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = fut.await;
+        });
+        fallback
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn lower_switch_fallthrough_for_wgsl(module: &mut naga::Module) {
+    fn lower_block(block: &mut naga::Block) {
+        for stmt in block.iter_mut() {
+            match stmt {
+                naga::Statement::Block(b) => lower_block(b),
+                naga::Statement::If { accept, reject, .. } => {
+                    lower_block(accept);
+                    lower_block(reject);
+                }
+                naga::Statement::Loop { body, continuing, .. } => {
+                    lower_block(body);
+                    lower_block(continuing);
+                }
+                naga::Statement::Switch { cases, .. } => {
+                    for case in cases.iter_mut() {
+                        lower_block(&mut case.body);
+                    }
+                    if let Some(last) = cases.last_mut() {
+                        last.fall_through = false;
+                    }
+                    let n = cases.len();
+                    for i in (0..n.saturating_sub(1)).rev() {
+                        if cases[i].fall_through && !cases[i].body.is_empty() {
+                            let mut target = i + 1;
+                            while target + 1 < n
+                                && cases[target].fall_through
+                                && cases[target].body.is_empty()
+                            {
+                                target += 1;
+                            }
+                            let tail = cases[target].body.clone();
+                            for (s, span) in tail.span_into_iter() {
+                                cases[i].body.push(s, span);
+                            }
+                            cases[i].fall_through = false;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    for (_, f) in module.functions.iter_mut() {
+        lower_block(&mut f.body);
+    }
+    for ep in module.entry_points.iter_mut() {
+        lower_block(&mut ep.function.body);
     }
 }
 

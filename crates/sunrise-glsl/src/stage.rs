@@ -99,7 +99,10 @@ pub fn compile_stage(
     end_returns_give_zero(&mut module);
     lengths_of_loaded_arrays(&mut module);
     #[cfg(target_arch = "wasm32")]
-    lower_wgsl_unsupported_relational(&mut module);
+    {
+        lower_wgsl_unsupported_relational(&mut module);
+        lower_switch_fallthrough(&mut module);
+    }
     rebind(&mut module, source.header.len(), bindings);
     Validator::new(ValidationFlags::all(), Capabilities::all())
         .subgroup_operations(naga::valid::SubgroupOperationSet::all())
@@ -416,6 +419,66 @@ pub(crate) fn rewrite_wgsl_isinf(text: &str) -> String {
         out.insert_str(0, HELPERS);
     }
     out
+}
+
+
+/// Lowers non-empty `Statement::Switch` fall-through case blocks into WGSL-compatible
+/// switch cases (`naga::back::wgsl` returns `Err(Unimplemented("fall-through switch case block"))`
+/// whenever a non-empty case has `fall_through: true`, which `wgpu`'s webgpu backend unwraps).
+/// Iterating cases in reverse and appending the following case's body preserves exact GLSL
+/// fall-through semantics, including conditional `break;` inside a fall-through case.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn lower_switch_fallthrough(module: &mut naga::Module) {
+    fn lower_block(block: &mut naga::Block) {
+        for stmt in block.iter_mut() {
+            match stmt {
+                naga::Statement::Block(b) => lower_block(b),
+                naga::Statement::If { accept, reject, .. } => {
+                    lower_block(accept);
+                    lower_block(reject);
+                }
+                naga::Statement::Loop { body, continuing, .. } => {
+                    lower_block(body);
+                    lower_block(continuing);
+                }
+                naga::Statement::Switch { cases, .. } => {
+                    for case in cases.iter_mut() {
+                        lower_block(&mut case.body);
+                    }
+                    if let Some(last) = cases.last_mut() {
+                        last.fall_through = false;
+                    }
+                    let n = cases.len();
+                    for i in (0..n.saturating_sub(1)).rev() {
+                        if cases[i].fall_through && !cases[i].body.is_empty() {
+                            // Follow any empty fall-through selectors right after `i` to find
+                            // the target case body that `i` actually falls into.
+                            let mut target = i + 1;
+                            while target + 1 < n
+                                && cases[target].fall_through
+                                && cases[target].body.is_empty()
+                            {
+                                target += 1;
+                            }
+                            let tail = cases[target].body.clone();
+                            for (s, span) in tail.span_into_iter() {
+                                cases[i].body.push(s, span);
+                            }
+                            cases[i].fall_through = false;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    for (_, f) in module.functions.iter_mut() {
+        lower_block(&mut f.body);
+    }
+    for ep in module.entry_points.iter_mut() {
+        lower_block(&mut ep.function.body);
+    }
 }
 
 #[cfg(test)]
