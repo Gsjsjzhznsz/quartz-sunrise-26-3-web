@@ -283,6 +283,15 @@ struct ActiveScope {
     draw: Option<*mut dyn DrawContext>,
 }
 
+static REGISTERED_SETTINGS: Mutex<Vec<(String, mod_api::SettingKey)>> = Mutex::new(Vec::new());
+
+fn lookup_setting_key(name: &str) -> Option<mod_api::SettingKey> {
+    REGISTERED_SETTINGS
+        .lock()
+        .ok()
+        .and_then(|v| v.iter().find(|(k, _)| k == name).map(|(_, sk)| *sk))
+}
+
 thread_local! {
     static ACTIVE_SCOPE: RefCell<ActiveScope> = RefCell::new(ActiveScope::default());
     static PENDING_HOST_REPLY: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -761,14 +770,19 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             Vec::new()
         }
         1222 => {
-            // SettingsRegistrar::register_setting(spec: SettingSpec) -> Result<SettingKey, SettingError>
+            // SettingsRegistrar::register_setting(spec: SettingSpec) -> Result<(), SettingError> (Horizon ABI v1)
             if let Ok(spec) = r.take::<SettingSpec>() {
+                let spec_key = spec.key.clone();
                 let res = with_scope(|s| {
                     s.registrar
                         .map(|p| unsafe { (&mut *p).register_setting(spec) })
                 });
                 match res {
-                    Some(Ok(_key)) => {
+                    Some(Ok(key)) => {
+                        if let Ok(mut map) = REGISTERED_SETTINGS.lock() {
+                            map.retain(|(k, _)| k != &spec_key);
+                            map.push((spec_key, key));
+                        }
                         return ok_unit();
                     }
                     Some(Err(err)) => {
@@ -1233,6 +1247,106 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.put(&v);
             w.into_bytes()
         }
+        195 => {
+            // ConfigClientHost::setting_bool(key: String) -> Result<bool, SettingAccessError>
+            let res = r
+                .take::<String>()
+                .ok()
+                .and_then(|name| lookup_setting_key(&name))
+                .and_then(|sk| {
+                    with_scope(|s| {
+                        s.client_mut
+                            .map(|p| unsafe { (&*p).setting_bool(sk) })
+                            .or_else(|| s.client.map(|p| unsafe { (&*p).setting_bool(sk) }))
+                    })
+                });
+            match res {
+                Some(Ok(v)) => {
+                    w.put(&0u8);
+                    w.put(&v);
+                }
+                _ => {
+                    w.put(&1u8);
+                    w.put(&1u32); // SettingAccessError::UnknownKey
+                }
+            }
+            w.into_bytes()
+        }
+        196 => {
+            // ConfigClientHost::setting_choice(key: String) -> Result<u32, SettingAccessError>
+            let res = r
+                .take::<String>()
+                .ok()
+                .and_then(|name| lookup_setting_key(&name))
+                .and_then(|sk| {
+                    with_scope(|s| {
+                        s.client_mut
+                            .map(|p| unsafe { (&*p).setting_choice(sk) })
+                            .or_else(|| s.client.map(|p| unsafe { (&*p).setting_choice(sk) }))
+                    })
+                });
+            match res {
+                Some(Ok(v)) => {
+                    w.put(&0u8);
+                    w.put(&v);
+                }
+                _ => {
+                    w.put(&1u8);
+                    w.put(&1u32);
+                }
+            }
+            w.into_bytes()
+        }
+        197 => {
+            // ConfigClientHost::setting_f64(key: String) -> Result<f64, SettingAccessError>
+            let res = r
+                .take::<String>()
+                .ok()
+                .and_then(|name| lookup_setting_key(&name))
+                .and_then(|sk| {
+                    with_scope(|s| {
+                        s.client_mut
+                            .map(|p| unsafe { (&*p).setting_f64(sk) })
+                            .or_else(|| s.client.map(|p| unsafe { (&*p).setting_f64(sk) }))
+                    })
+                });
+            match res {
+                Some(Ok(v)) => {
+                    w.put(&0u8);
+                    w.put(&v);
+                }
+                _ => {
+                    w.put(&1u8);
+                    w.put(&1u32);
+                }
+            }
+            w.into_bytes()
+        }
+        198 => {
+            // ConfigClientHost::setting_color(key: String) -> Result<u32, SettingAccessError>
+            let res = r
+                .take::<String>()
+                .ok()
+                .and_then(|name| lookup_setting_key(&name))
+                .and_then(|sk| {
+                    with_scope(|s| {
+                        s.client_mut
+                            .map(|p| unsafe { (&*p).setting_color(sk) })
+                            .or_else(|| s.client.map(|p| unsafe { (&*p).setting_color(sk) }))
+                    })
+                });
+            match res {
+                Some(Ok(v)) => {
+                    w.put(&0u8);
+                    w.put(&v);
+                }
+                _ => {
+                    w.put(&1u8);
+                    w.put(&1u32);
+                }
+            }
+            w.into_bytes()
+        }
 
         // ── Menus & Players via Backend (217, 564..573, 916, 1028..1030) ─────
         217 => {
@@ -1613,7 +1727,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             if let Some(ct) = v {
                 w.put(&ct);
             } else {
-                w.put(&0u8);
+                w.put(&0u32);
             }
             w.into_bytes()
         }
@@ -1746,8 +1860,8 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             Vec::new()
         }
         1120 => {
-            // ConfigFiles::read(scope: u8, path: String) -> Result<Vec<u8>, ConfigFileError>
-            let _scope = r.take::<u8>().ok();
+            // ConfigFiles::read(scope: ConfigScope(u32), path: String) -> Result<Vec<u8>, ConfigFileError(u32)>
+            let _scope = r.take::<u32>().ok();
             if let Ok(rel) = r.take::<String>() {
                 let clean = rel.trim_start_matches('/').replace("..", "");
                 let full = std::path::PathBuf::from("/tmp/sunrise/config").join(clean);
@@ -1757,14 +1871,14 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     return w.into_bytes();
                 }
             }
-            // Err(ConfigFileError::NotFound) -> tag 1 (Err) + variant 0 (NotFound)
+            // Err(ConfigFileError::NotFound) -> tag 1 (Err) + variant 0u32 (NotFound)
             w.put(&1u8);
-            w.put(&0u8);
+            w.put(&0u32);
             w.into_bytes()
         }
         1121 => {
-            // ConfigFiles::write(scope: u8, path: String, bytes: Vec<u8>) -> Result<(), ConfigFileError>
-            let _scope = r.take::<u8>().ok();
+            // ConfigFiles::write(scope: ConfigScope(u32), path: String, bytes: Vec<u8>) -> Result<(), ConfigFileError(u32)>
+            let _scope = r.take::<u32>().ok();
             if let (Ok(rel), Ok(bytes)) = (r.take::<String>(), r.take::<Vec<u8>>()) {
                 let clean = rel.trim_start_matches('/').replace("..", "");
                 let full = std::path::PathBuf::from("/tmp/sunrise/config").join(clean);

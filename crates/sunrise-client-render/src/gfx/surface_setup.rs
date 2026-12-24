@@ -335,6 +335,10 @@ pub(super) async fn open_adapter(
             dl.max_texture_array_layers,
         );
     }
+    #[cfg(target_arch = "wasm32")]
+    device.on_uncaptured_error(Arc::new(|err| {
+        eprintln!("[wasm-gpu] uncaptured WebGPU error (non-fatal): {err}");
+    }));
     let device_lost = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let lost = device_lost.clone();
     device.set_device_lost_callback(move |reason, message| {

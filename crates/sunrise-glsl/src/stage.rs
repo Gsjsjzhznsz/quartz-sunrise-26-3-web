@@ -422,62 +422,511 @@ pub(crate) fn rewrite_wgsl_isinf(text: &str) -> String {
 }
 
 
-/// Lowers non-empty `Statement::Switch` fall-through case blocks into WGSL-compatible
-/// switch cases (`naga::back::wgsl` returns `Err(Unimplemented("fall-through switch case block"))`
-/// whenever a non-empty case has `fall_through: true`, which `wgpu`'s webgpu backend unwraps).
-/// Iterating cases in reverse and appending the following case's body preserves exact GLSL
-/// fall-through semantics, including conditional `break;` inside a fall-through case.
+/// Lowers `Statement::Switch` blocks containing non-empty fall-through cases into a
+/// single-iteration `loop` with a boolean fall-through flag (`_sr_sw_ft`).
+///
+/// `naga::back::wgsl` rejects any non-empty switch case with `fall_through: true`
+/// (`Err(Unimplemented("fall-through switch case block"))`). Unlike cloning the target case
+/// body (which duplicates `Statement::Emit` ranges and causes WGSL `let _eN = _eN;` self-shadow
+/// errors), moving each case body once into sequential `if (_sr_sw_ft || match)` blocks inside
+/// a `loop { ... break; }` preserves exact GLSL fall-through and `break`/`continue` semantics
+/// with zero duplicated expressions.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub fn lower_switch_fallthrough(module: &mut naga::Module) {
-    fn lower_block(block: &mut naga::Block) {
-        for stmt in block.iter_mut() {
+    use naga::{
+        BinaryOperator, Block, Expression, Handle, Literal, LocalVariable, Range, Scalar, Span,
+        Statement, SwitchValue, Type, TypeInner, UnaryOperator,
+    };
+
+    fn block_has_fallthrough_switch(block: &Block) -> bool {
+        for stmt in block.iter() {
             match stmt {
-                naga::Statement::Block(b) => lower_block(b),
-                naga::Statement::If { accept, reject, .. } => {
-                    lower_block(accept);
-                    lower_block(reject);
-                }
-                naga::Statement::Loop { body, continuing, .. } => {
-                    lower_block(body);
-                    lower_block(continuing);
-                }
-                naga::Statement::Switch { cases, .. } => {
-                    for case in cases.iter_mut() {
-                        lower_block(&mut case.body);
+                Statement::Block(b) => {
+                    if block_has_fallthrough_switch(b) {
+                        return true;
                     }
-                    if let Some(last) = cases.last_mut() {
-                        last.fall_through = false;
+                }
+                Statement::If { accept, reject, .. } => {
+                    if block_has_fallthrough_switch(accept) || block_has_fallthrough_switch(reject)
+                    {
+                        return true;
                     }
-                    let n = cases.len();
-                    for i in (0..n.saturating_sub(1)).rev() {
-                        if cases[i].fall_through && !cases[i].body.is_empty() {
-                            // Follow any empty fall-through selectors right after `i` to find
-                            // the target case body that `i` actually falls into.
-                            let mut target = i + 1;
-                            while target + 1 < n
-                                && cases[target].fall_through
-                                && cases[target].body.is_empty()
-                            {
-                                target += 1;
-                            }
-                            let tail = cases[target].body.clone();
-                            for (s, span) in tail.span_into_iter() {
-                                cases[i].body.push(s, span);
-                            }
-                            cases[i].fall_through = false;
-                        }
+                }
+                Statement::Loop {
+                    body, continuing, ..
+                } => {
+                    if block_has_fallthrough_switch(body)
+                        || block_has_fallthrough_switch(continuing)
+                    {
+                        return true;
+                    }
+                }
+                Statement::Switch { cases, .. } => {
+                    if cases
+                        .iter()
+                        .take(cases.len().saturating_sub(1))
+                        .any(|c| c.fall_through && !c.body.is_empty())
+                    {
+                        return true;
+                    }
+                    if cases
+                        .iter()
+                        .any(|c| block_has_fallthrough_switch(&c.body))
+                    {
+                        return true;
                     }
                 }
                 _ => {}
             }
         }
+        false
     }
 
+    fn contains_outer_continue(block: &Block) -> bool {
+        for stmt in block.iter() {
+            match stmt {
+                Statement::Continue => return true,
+                Statement::Block(b) => {
+                    if contains_outer_continue(b) {
+                        return true;
+                    }
+                }
+                Statement::If { accept, reject, .. } => {
+                    if contains_outer_continue(accept) || contains_outer_continue(reject) {
+                        return true;
+                    }
+                }
+                Statement::Switch { cases, .. } => {
+                    if cases.iter().any(|c| contains_outer_continue(&c.body)) {
+                        return true;
+                    }
+                }
+                // Nested loops intercept their own `continue`.
+                Statement::Loop { .. } => {}
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn rewrite_outer_continue(
+        block: &mut Block,
+        cont_ptr: Handle<Expression>,
+        lit_true: Handle<Expression>,
+    ) {
+        let old = std::mem::take(block);
+        for (stmt, span) in old.span_into_iter() {
+            match stmt {
+                Statement::Continue => {
+                    block.push(
+                        Statement::Store {
+                            pointer: cont_ptr,
+                            value: lit_true,
+                        },
+                        span,
+                    );
+                    block.push(Statement::Break, span);
+                }
+                Statement::Block(mut b) => {
+                    rewrite_outer_continue(&mut b, cont_ptr, lit_true);
+                    block.push(Statement::Block(b), span);
+                }
+                Statement::If {
+                    condition,
+                    mut accept,
+                    mut reject,
+                } => {
+                    rewrite_outer_continue(&mut accept, cont_ptr, lit_true);
+                    rewrite_outer_continue(&mut reject, cont_ptr, lit_true);
+                    block.push(
+                        Statement::If {
+                            condition,
+                            accept,
+                            reject,
+                        },
+                        span,
+                    );
+                }
+                Statement::Switch {
+                    selector,
+                    mut cases,
+                } => {
+                    for c in &mut cases {
+                        rewrite_outer_continue(&mut c.body, cont_ptr, lit_true);
+                    }
+                    block.push(Statement::Switch { selector, cases }, span);
+                }
+                other => block.push(other, span),
+            }
+        }
+    }
+
+    fn lower_block(
+        block: &mut Block,
+        f_exprs: &mut naga::Arena<Expression>,
+        f_locals: &mut naga::Arena<LocalVariable>,
+        bool_ty: Handle<Type>,
+    ) {
+        let old = std::mem::take(block);
+        for (stmt, span) in old.span_into_iter() {
+            match stmt {
+                Statement::Block(mut b) => {
+                    lower_block(&mut b, f_exprs, f_locals, bool_ty);
+                    block.push(Statement::Block(b), span);
+                }
+                Statement::If {
+                    condition,
+                    mut accept,
+                    mut reject,
+                } => {
+                    lower_block(&mut accept, f_exprs, f_locals, bool_ty);
+                    lower_block(&mut reject, f_exprs, f_locals, bool_ty);
+                    block.push(
+                        Statement::If {
+                            condition,
+                            accept,
+                            reject,
+                        },
+                        span,
+                    );
+                }
+                Statement::Loop {
+                    mut body,
+                    mut continuing,
+                    break_if,
+                } => {
+                    lower_block(&mut body, f_exprs, f_locals, bool_ty);
+                    lower_block(&mut continuing, f_exprs, f_locals, bool_ty);
+                    block.push(
+                        Statement::Loop {
+                            body,
+                            continuing,
+                            break_if,
+                        },
+                        span,
+                    );
+                }
+                Statement::Switch {
+                    selector,
+                    mut cases,
+                } => {
+                    for c in &mut cases {
+                        lower_block(&mut c.body, f_exprs, f_locals, bool_ty);
+                    }
+                    if let Some(last) = cases.last_mut() {
+                        last.fall_through = false;
+                    }
+                    let has_non_empty_ft = cases
+                        .iter()
+                        .take(cases.len().saturating_sub(1))
+                        .any(|c| c.fall_through && !c.body.is_empty());
+                    if !has_non_empty_ft {
+                        block.push(Statement::Switch { selector, cases }, span);
+                        continue;
+                    }
+
+                    // Group empty fall-through selectors with the case body they lead into.
+                    struct Group {
+                        selectors: Vec<SwitchValue>,
+                        has_default: bool,
+                        body: Block,
+                        fall_through: bool,
+                    }
+                    let mut groups: Vec<Group> = Vec::new();
+                    let mut pending_selectors: Vec<SwitchValue> = Vec::new();
+                    let mut pending_default = false;
+                    let total = cases.len();
+                    for (idx, c) in cases.into_iter().enumerate() {
+                        match c.value {
+                            SwitchValue::Default => pending_default = true,
+                            v => pending_selectors.push(v),
+                        }
+                        let is_last = idx + 1 == total;
+                        if c.fall_through && c.body.is_empty() && !is_last {
+                            continue;
+                        }
+                        groups.push(Group {
+                            selectors: std::mem::take(&mut pending_selectors),
+                            has_default: std::mem::take(&mut pending_default),
+                            body: c.body,
+                            fall_through: c.fall_through && !is_last,
+                        });
+                    }
+
+                    let has_outer_cont = groups.iter().any(|g| contains_outer_continue(&g.body));
+
+                    let ft_var = f_locals.append(
+                        LocalVariable {
+                            name: Some("_sr_sw_ft".into()),
+                            ty: bool_ty,
+                            init: None,
+                        },
+                        span,
+                    );
+                    let ft_ptr = f_exprs.append(Expression::LocalVariable(ft_var), span);
+                    let lit_false = f_exprs.append(Expression::Literal(Literal::Bool(false)), span);
+                    let lit_true = f_exprs.append(Expression::Literal(Literal::Bool(true)), span);
+
+                    let cont_ptr = if has_outer_cont {
+                        let cont_var = f_locals.append(
+                            LocalVariable {
+                                name: Some("_sr_sw_cont".into()),
+                                ty: bool_ty,
+                                init: None,
+                            },
+                            span,
+                        );
+                        let ptr = f_exprs.append(Expression::LocalVariable(cont_var), span);
+                        for g in &mut groups {
+                            rewrite_outer_continue(&mut g.body, ptr, lit_true);
+                        }
+                        Some(ptr)
+                    } else {
+                        None
+                    };
+
+                    // Pre-create literal expressions for all switch selector values so they are
+                    // never included inside `Statement::Emit` ranges.
+                    let mut val_lits: Vec<(SwitchValue, Handle<Expression>)> = Vec::new();
+                    let mut get_lit = |v: SwitchValue, exprs: &mut naga::Arena<Expression>| {
+                        if let Some(&(_, h)) = val_lits.iter().find(|(sv, _)| *sv == v) {
+                            return h;
+                        }
+                        let lit = match v {
+                            SwitchValue::I32(n) => Literal::I32(n),
+                            SwitchValue::U32(n) => Literal::U32(n),
+                            SwitchValue::Default => Literal::Bool(true),
+                        };
+                        let h = exprs.append(Expression::Literal(lit), span);
+                        val_lits.push((v, h));
+                        h
+                    };
+                    for g in &groups {
+                        for &sv in &g.selectors {
+                            get_lit(sv, f_exprs);
+                        }
+                    }
+
+                    let mut replacement = Block::new();
+                    replacement.push(
+                        Statement::Store {
+                            pointer: ft_ptr,
+                            value: lit_false,
+                        },
+                        span,
+                    );
+                    if let Some(cptr) = cont_ptr {
+                        replacement.push(
+                            Statement::Store {
+                                pointer: cptr,
+                                value: lit_false,
+                            },
+                            span,
+                        );
+                    }
+
+                    let all_group_selectors: Vec<Vec<SwitchValue>> =
+                        groups.iter().map(|g| g.selectors.clone()).collect();
+
+                    let mut loop_body = Block::new();
+                    for (g_idx, g) in groups.into_iter().enumerate() {
+                        let mut first_emitted: Option<Handle<Expression>> = None;
+                        let mut last_emitted: Option<Handle<Expression>> = None;
+                        let mut push_emit_expr =
+                            |exprs: &mut naga::Arena<Expression>, e: Expression| {
+                                let h = exprs.append(e, span);
+                                if first_emitted.is_none() {
+                                    first_emitted = Some(h);
+                                }
+                                last_emitted = Some(h);
+                                h
+                            };
+
+                        let match_expr = if g.has_default {
+                            let other_vals: Vec<SwitchValue> = all_group_selectors
+                                .iter()
+                                .enumerate()
+                                .filter(|&(i, _)| i != g_idx)
+                                .flat_map(|(_, vs)| vs.iter().copied())
+                                .collect();
+                            if other_vals.is_empty() {
+                                lit_true
+                            } else {
+                                let mut any_other: Option<Handle<Expression>> = None;
+                                for sv in other_vals {
+                                    let lit_h = get_lit(sv, f_exprs);
+                                    let eq = push_emit_expr(
+                                        f_exprs,
+                                        Expression::Binary {
+                                            op: BinaryOperator::Equal,
+                                            left: selector,
+                                            right: lit_h,
+                                        },
+                                    );
+                                    any_other = Some(match any_other {
+                                        None => eq,
+                                        Some(prev) => push_emit_expr(
+                                            f_exprs,
+                                            Expression::Binary {
+                                                op: BinaryOperator::LogicalOr,
+                                                left: prev,
+                                                right: eq,
+                                            },
+                                        ),
+                                    });
+                                }
+                                push_emit_expr(
+                                    f_exprs,
+                                    Expression::Unary {
+                                        op: UnaryOperator::LogicalNot,
+                                        expr: any_other.unwrap(),
+                                    },
+                                )
+                            }
+                        } else if g.selectors.is_empty() {
+                            lit_false
+                        } else {
+                            let mut any_match: Option<Handle<Expression>> = None;
+                            for sv in g.selectors {
+                                let lit_h = get_lit(sv, f_exprs);
+                                let eq = push_emit_expr(
+                                    f_exprs,
+                                    Expression::Binary {
+                                        op: BinaryOperator::Equal,
+                                        left: selector,
+                                        right: lit_h,
+                                    },
+                                );
+                                any_match = Some(match any_match {
+                                    None => eq,
+                                    Some(prev) => push_emit_expr(
+                                        f_exprs,
+                                        Expression::Binary {
+                                            op: BinaryOperator::LogicalOr,
+                                            left: prev,
+                                            right: eq,
+                                        },
+                                    ),
+                                });
+                            }
+                            any_match.unwrap()
+                        };
+
+                        let cond = if g_idx > 0 {
+                            let ft_val = push_emit_expr(
+                                f_exprs,
+                                Expression::Load { pointer: ft_ptr },
+                            );
+                            push_emit_expr(
+                                f_exprs,
+                                Expression::Binary {
+                                    op: BinaryOperator::LogicalOr,
+                                    left: ft_val,
+                                    right: match_expr,
+                                },
+                            )
+                        } else {
+                            match_expr
+                        };
+
+                        if let (Some(first), Some(last)) = (first_emitted, last_emitted) {
+                            loop_body.push(
+                                Statement::Emit(Range::new_from_bounds(first, last)),
+                                span,
+                            );
+                        }
+
+                        let mut accept = g.body;
+                        if g.fall_through {
+                            accept.push(
+                                Statement::Store {
+                                    pointer: ft_ptr,
+                                    value: lit_true,
+                                },
+                                span,
+                            );
+                        } else {
+                            accept.push(Statement::Break, span);
+                        }
+                        loop_body.push(
+                            Statement::If {
+                                condition: cond,
+                                accept,
+                                reject: Block::new(),
+                            },
+                            span,
+                        );
+                    }
+                    loop_body.push(Statement::Break, span);
+
+                    replacement.push(
+                        Statement::Loop {
+                            body: loop_body,
+                            continuing: Block::new(),
+                            break_if: None,
+                        },
+                        span,
+                    );
+
+                    if let Some(cptr) = cont_ptr {
+                        let c_val = f_exprs.append(Expression::Load { pointer: cptr }, span);
+                        replacement.push(
+                            Statement::Emit(Range::new_from_bounds(c_val, c_val)),
+                            span,
+                        );
+                        let mut cont_block = Block::new();
+                        cont_block.push(Statement::Continue, span);
+                        replacement.push(
+                            Statement::If {
+                                condition: c_val,
+                                accept: cont_block,
+                                reject: Block::new(),
+                            },
+                            span,
+                        );
+                    }
+
+                    block.push(Statement::Block(replacement), span);
+                }
+                other => block.push(other, span),
+            }
+        }
+    }
+
+    let any_ft = module
+        .functions
+        .iter()
+        .any(|(_, f)| block_has_fallthrough_switch(&f.body))
+        || module
+            .entry_points
+            .iter()
+            .any(|ep| block_has_fallthrough_switch(&ep.function.body));
+    if !any_ft {
+        return;
+    }
+
+    let bool_ty = module.types.insert(
+        Type {
+            name: None,
+            inner: TypeInner::Scalar(Scalar::BOOL),
+        },
+        Span::default(),
+    );
+
     for (_, f) in module.functions.iter_mut() {
-        lower_block(&mut f.body);
+        if block_has_fallthrough_switch(&f.body) {
+            lower_block(&mut f.body, &mut f.expressions, &mut f.local_variables, bool_ty);
+        }
     }
     for ep in module.entry_points.iter_mut() {
-        lower_block(&mut ep.function.body);
+        if block_has_fallthrough_switch(&ep.function.body) {
+            lower_block(
+                &mut ep.function.body,
+                &mut ep.function.expressions,
+                &mut ep.function.local_variables,
+                bool_ty,
+            );
+        }
     }
 }
 

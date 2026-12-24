@@ -3897,7 +3897,7 @@ fn create_naga_shader_module(
     }
     #[cfg(target_arch = "wasm32")]
     {
-        lower_switch_fallthrough_for_wgsl(&mut module);
+        sunrise_glsl::lower_switch_fallthrough(&mut module);
         let wgsl = match naga::valid::Validator::new(
             naga::valid::ValidationFlags::empty(),
             naga::valid::Capabilities::all(),
@@ -3978,97 +3978,4 @@ fn create_naga_shader_module(
         });
         fallback
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn lower_switch_fallthrough_for_wgsl(module: &mut naga::Module) {
-    fn lower_block(block: &mut naga::Block) {
-        for stmt in block.iter_mut() {
-            match stmt {
-                naga::Statement::Block(b) => lower_block(b),
-                naga::Statement::If { accept, reject, .. } => {
-                    lower_block(accept);
-                    lower_block(reject);
-                }
-                naga::Statement::Loop { body, continuing, .. } => {
-                    lower_block(body);
-                    lower_block(continuing);
-                }
-                naga::Statement::Switch { cases, .. } => {
-                    for case in cases.iter_mut() {
-                        lower_block(&mut case.body);
-                    }
-                    if let Some(last) = cases.last_mut() {
-                        last.fall_through = false;
-                    }
-                    let n = cases.len();
-                    for i in (0..n.saturating_sub(1)).rev() {
-                        if cases[i].fall_through && !cases[i].body.is_empty() {
-                            let mut target = i + 1;
-                            while target + 1 < n
-                                && cases[target].fall_through
-                                && cases[target].body.is_empty()
-                            {
-                                target += 1;
-                            }
-                            let tail = cases[target].body.clone();
-                            for (s, span) in tail.span_into_iter() {
-                                cases[i].body.push(s, span);
-                            }
-                            cases[i].fall_through = false;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    for (_, f) in module.functions.iter_mut() {
-        lower_block(&mut f.body);
-    }
-    for ep in module.entry_points.iter_mut() {
-        lower_block(&mut ep.function.body);
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn sanitize_wgsl_for_safari(src: &str) -> String {
-    // WebKit/Safari's WGSL lexer overflows its integer parser on huge decimal
-    // float literals without '.' or 'e' (e.g. f32::MAX emitted by naga as
-    // `340282350000000000000000000000000000000f`). Rewrite any >=10-digit
-    // bare `<digits>f` literal into scientific notation clamped to f32 range.
-    let bytes = src.as_bytes();
-    let mut out = String::with_capacity(src.len() + 64);
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i].is_ascii_digit() {
-            let prev_ok = i == 0
-                || !(bytes[i - 1].is_ascii_alphanumeric()
-                    || bytes[i - 1] == b'_'
-                    || bytes[i - 1] == b'.');
-            if prev_ok {
-                let mut j = i;
-                while j < bytes.len() && bytes[j].is_ascii_digit() {
-                    j += 1;
-                }
-                let digits_len = j - i;
-                if digits_len >= 10
-                    && j < bytes.len()
-                    && bytes[j] == b'f'
-                    && (j + 1 == bytes.len()
-                        || !(bytes[j + 1].is_ascii_alphanumeric() || bytes[j + 1] == b'_'))
-                {
-                    let val = src[i..j].parse::<f64>().unwrap_or(3.4028234e38);
-                    let clamped = val.min(3.4028234e38);
-                    out.push_str(&format!("{clamped:e}f"));
-                    i = j + 1;
-                    continue;
-                }
-            }
-        }
-        let ch = src[i..].chars().next().unwrap();
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    out
 }
