@@ -1843,7 +1843,7 @@ pub fn build_compute(
         if layouter.update(c.module.to_ctx()).is_ok() {
             let mut wg_bytes: u32 = 0;
             for (_, gv) in c.module.global_variables.iter() {
-                if gv.space == naga::AddressSpace::Workgroup {
+                if gv.space == naga::AddressSpace::WorkGroup {
                     let sz = layouter[gv.ty].size;
                     wg_bytes = wg_bytes.saturating_add((sz + 15) & !15);
                 }
