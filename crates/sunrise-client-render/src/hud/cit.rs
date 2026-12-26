@@ -70,7 +70,7 @@ pub(super) fn cit_sprites(
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     // SR_WASM_PATCH: a nested spawn can be refused on the web (and `Scope::spawn`
     // panics on refusal); decode on the calling thread when there is only it.
-    if threads <= 1 {
+    if threads <= 1 || cfg!(target_arch = "wasm32") {
         return ids.iter().filter_map(|id| cit_sprite(root, id)).collect();
     }
     let chunk = ids.len().div_ceil(threads).max(1);

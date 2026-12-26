@@ -288,7 +288,7 @@ impl HudAtlas {
         // SR_WASM_PATCH: a nested spawn can be refused on the web (and
         // `Scope::spawn` panics on refusal); decode on the calling thread
         // when there is only it.
-        let decoded: Vec<_> = if threads <= 1 {
+        let decoded: Vec<_> = if threads <= 1 || cfg!(target_arch = "wasm32") {
             files.iter().filter_map(decode_one).collect()
         } else {
             let chunk = files.len().div_ceil(threads).max(1);

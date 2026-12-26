@@ -99,7 +99,9 @@ impl Faces {
 fn decode_faces(files: &[Vec<u8>]) -> Result<(u32, Vec<u8>)> {
     // SR_WASM_PATCH: a nested spawn can be refused on the web; decode the
     // faces on the calling thread when there is only it.
-    let decoded: Vec<_> = if std::thread::available_parallelism().map_or(1, |n| n.get()) <= 1 {
+    let decoded: Vec<_> = if cfg!(target_arch = "wasm32")
+        || std::thread::available_parallelism().map_or(1, |n| n.get()) <= 1
+    {
         files
             .iter()
             .map(|file| decode_bytes(file).map_err(|e| e.to_string()))

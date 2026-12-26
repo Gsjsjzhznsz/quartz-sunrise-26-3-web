@@ -1781,6 +1781,133 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.put(&v);
             w.into_bytes()
         }
+        463 => {
+            // LevelsBackend::level_all_entities(level: LevelRef) -> Option<Vec<EntityRef>>
+            let v: Option<Vec<EntityRef>> = r.take::<LevelRef>().ok().and_then(|level| {
+                with_scope(|s| {
+                    let mut out = Vec::new();
+                    let res = if let Some(p) = s.server_mut {
+                        unsafe {
+                            level.visit_all_entities(&*p, &mut |e| {
+                                out.push(e);
+                                core::ops::ControlFlow::Continue(())
+                            })
+                        }
+                    } else if let Some(p) = s.server {
+                        unsafe {
+                            level.visit_all_entities(&*p, &mut |e| {
+                                out.push(e);
+                                core::ops::ControlFlow::Continue(())
+                            })
+                        }
+                    } else if let Some(p) = s.client_mut {
+                        unsafe {
+                            level.visit_entities_in(
+                                &*p,
+                                [-30_000_000.0; 3],
+                                [30_000_000.0; 3],
+                                &mut |e| {
+                                    out.push(e);
+                                    core::ops::ControlFlow::Continue(())
+                                },
+                            )
+                        }
+                    } else if let Some(p) = s.client {
+                        unsafe {
+                            level.visit_entities_in(
+                                &*p,
+                                [-30_000_000.0; 3],
+                                [30_000_000.0; 3],
+                                &mut |e| {
+                                    out.push(e);
+                                    core::ops::ControlFlow::Continue(())
+                                },
+                            )
+                        }
+                    } else {
+                        return None;
+                    };
+                    res.ok().map(|_| out)
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        464 => {
+            // LevelsBackend::level_entities_in(level: LevelRef, min: [f64; 3], max: [f64; 3]) -> Option<Vec<EntityRef>>
+            let v: Option<Vec<EntityRef>> = match (
+                r.take::<LevelRef>(),
+                r.take::<[f64; 3]>(),
+                r.take::<[f64; 3]>(),
+            ) {
+                (Ok(level), Ok(min), Ok(max)) => with_scope(|s| {
+                    let mut out = Vec::new();
+                    let res = if let Some(p) = s.server_mut {
+                        unsafe {
+                            level.visit_entities_in(&*p, min, max, &mut |e| {
+                                out.push(e);
+                                core::ops::ControlFlow::Continue(())
+                            })
+                        }
+                    } else if let Some(p) = s.server {
+                        unsafe {
+                            level.visit_entities_in(&*p, min, max, &mut |e| {
+                                out.push(e);
+                                core::ops::ControlFlow::Continue(())
+                            })
+                        }
+                    } else if let Some(p) = s.client_mut {
+                        unsafe {
+                            level.visit_entities_in(&*p, min, max, &mut |e| {
+                                out.push(e);
+                                core::ops::ControlFlow::Continue(())
+                            })
+                        }
+                    } else if let Some(p) = s.client {
+                        unsafe {
+                            level.visit_entities_in(&*p, min, max, &mut |e| {
+                                out.push(e);
+                                core::ops::ControlFlow::Continue(())
+                            })
+                        }
+                    } else {
+                        return None;
+                    };
+                    res.ok().map(|_| out)
+                }),
+                _ => None,
+            };
+            w.put(&v);
+            w.into_bytes()
+        }
+        465 => {
+            // LevelsBackend::level_online_players(level: LevelRef) -> Option<Vec<PlayerRef>>
+            let v: Option<Vec<PlayerRef>> = r.take::<LevelRef>().ok().and_then(|level| {
+                with_scope(|s| {
+                    let mut out = Vec::new();
+                    let res = if let Some(p) = s.server_mut {
+                        unsafe {
+                            level.visit_online_players(&*p, &mut |pl| {
+                                out.push(pl);
+                                core::ops::ControlFlow::Continue(())
+                            })
+                        }
+                    } else if let Some(p) = s.server {
+                        unsafe {
+                            level.visit_online_players(&*p, &mut |pl| {
+                                out.push(pl);
+                                core::ops::ControlFlow::Continue(())
+                            })
+                        }
+                    } else {
+                        return None;
+                    };
+                    res.ok().map(|_| out)
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
         466 => {
             // LevelsBackend::level_block_state(level: LevelRef, pos: [i32; 3]) -> Option<BlockState>
             let v = match (r.take::<LevelRef>(), r.take::<[i32; 3]>()) {
@@ -1793,6 +1920,91 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                 }),
                 _ => None,
             };
+            w.put(&v);
+            w.into_bytes()
+        }
+        468 => {
+            // LevelsBackend::level_block(level: LevelRef, pos: [i32; 3]) -> Option<BlockKey>
+            let v = match (r.take::<LevelRef>(), r.take::<[i32; 3]>()) {
+                (Ok(level), Ok(pos)) => with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { level.block(&*p, pos) })
+                        .or_else(|| s.server.and_then(|p| unsafe { level.block(&*p, pos) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { level.block(&*p, pos) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { level.block(&*p, pos) }))
+                }),
+                _ => None,
+            };
+            w.put(&v);
+            w.into_bytes()
+        }
+        471 => {
+            // LevelsBackend::level_is_loaded(level: LevelRef, pos: [i32; 3]) -> bool
+            let v = match (r.take::<LevelRef>(), r.take::<[i32; 3]>()) {
+                (Ok(level), Ok(pos)) => with_scope(|s| {
+                    s.server_mut
+                        .map(|p| unsafe { level.is_loaded(&*p, pos) })
+                        .or_else(|| s.server.map(|p| unsafe { level.is_loaded(&*p, pos) }))
+                        .or_else(|| s.client_mut.map(|p| unsafe { level.is_loaded(&*p, pos) }))
+                        .or_else(|| s.client.map(|p| unsafe { level.is_loaded(&*p, pos) }))
+                })
+                .unwrap_or(false),
+                _ => false,
+            };
+            w.put(&v);
+            w.into_bytes()
+        }
+        473 => {
+            // LevelsBackend::level_height(level: LevelRef) -> Option<(i32, i32)>
+            let v = r.take::<LevelRef>().ok().and_then(|level| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { level.height(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { level.height(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { level.height(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { level.height(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        478 => {
+            // LevelsBackend::level_game_time(level: LevelRef) -> Option<i64>
+            let v = r.take::<LevelRef>().ok().and_then(|level| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { level.game_time(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { level.game_time(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { level.game_time(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { level.game_time(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        479 => {
+            // LevelsBackend::level_day_time(level: LevelRef) -> Option<i64>
+            let v = r.take::<LevelRef>().ok().and_then(|level| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { level.day_time(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { level.day_time(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { level.day_time(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { level.day_time(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        493 => {
+            // LevelsBackend::level_sea_level(level: LevelRef) -> Option<i32>
+            let v = r.take::<LevelRef>().ok().and_then(|level| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { level.sea_level(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { level.sea_level(&*p) }))
+                })
+            });
             w.put(&v);
             w.into_bytes()
         }

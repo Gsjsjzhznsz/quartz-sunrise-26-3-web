@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// doesn't hold back the others.
 pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let threads = sunrise_threads::worker_count().min(items.len());
-    if threads <= 1 {
+    if threads <= 1 || cfg!(target_arch = "wasm32") {
         return items.iter().map(f).collect();
     }
     let next = AtomicUsize::new(0);

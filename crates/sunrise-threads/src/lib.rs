@@ -88,7 +88,7 @@ pub fn par_chunks_mut_with<T: Send>(
     // SR_WASM_PATCH: with a single worker, never spawn helpers — the web
     // main thread cannot block on a scoped-thread join (the patched std
     // spin-polls it, which hangs the browser event loop).
-    if !parallel || count < 2 || worker_count() <= 1 {
+    if !parallel || count < 2 || worker_count() <= 1 || cfg!(target_arch = "wasm32") {
         for slice in items.chunks_mut(chunk) {
             f(slice);
         }

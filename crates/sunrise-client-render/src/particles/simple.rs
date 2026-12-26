@@ -13,7 +13,7 @@ pub(super) fn parallel_threads() -> usize {
     // would spawn a nested thread per frame and join it on the calling
     // thread (spin-polling the web main thread). Keep the tick on the
     // calling thread alone.
-    if sunrise_threads::worker_count() <= 1 {
+    if cfg!(target_arch = "wasm32") || sunrise_threads::worker_count() <= 1 {
         return 1;
     }
     (sunrise_threads::worker_count() / 2).clamp(1, 4)
