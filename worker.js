@@ -12,7 +12,7 @@ import {
   sr_lan_open, sr_lan_accept, sr_lan_close, sr_http_request, sr_http_read_more,
 } from './sr-host.js?v=eeea723199fa4a16';
 import { wasmModManager } from './sr-wasm-mods.js?v=c0be8621edf22886';
-import * as glue from './out/sunrise_client.js?v=b166fc431939ac55';
+import * as glue from './out/sunrise_client.js?v=f77c7d63ec59d565';
 
 let ctrl = null;
 let spawnPort = null;
