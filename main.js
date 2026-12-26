@@ -1346,6 +1346,7 @@ async function seedStoredFiles(g, savedModsBytes = null, dedupState = null) {
               if (i > 0) map.set(l.slice(0, i), l.slice(i + 1));
             }
           }
+          for (const id of seenIds) { if (!map.has('mod.' + id)) map.set('mod.' + id, 'true'); }
           for (const id of autoEnableIds) map.set('mod.' + id, 'true');
           const merged = Array.from(map.entries()).map(([kk, vv]) => `${kk}:${vv}`).join('\n') + '\n';
           bytes = new TextEncoder().encode(merged);
@@ -1358,7 +1359,7 @@ async function seedStoredFiles(g, savedModsBytes = null, dedupState = null) {
       g.sr_seed_free(p.p, p.n);
       seeded++;
     }
-    if (!SR_SAFE_MODE && !modsListSeeded && autoEnableIds.size > 0) {
+    if (!SR_SAFE_MODE && !modsListSeeded && (autoEnableIds.size > 0 || seenIds.size > 0)) {
       const td = new TextDecoder();
       const map = new Map();
       if (savedModsBytes && savedModsBytes.byteLength) {
@@ -1368,6 +1369,7 @@ async function seedStoredFiles(g, savedModsBytes = null, dedupState = null) {
           if (i > 0) map.set(l.slice(0, i), l.slice(i + 1));
         }
       }
+      for (const id of seenIds) { if (!map.has('mod.' + id)) map.set('mod.' + id, 'true'); }
       for (const id of autoEnableIds) map.set('mod.' + id, 'true');
       const merged = Array.from(map.entries()).map(([kk, vv]) => `${kk}:${vv}`).join('\n') + '\n';
       const bytes = new TextEncoder().encode(merged);
@@ -1828,15 +1830,15 @@ async function boot() {
     // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
-    const WASM_GZ_HASH = 'de154e10e96a0784';
-    const WASM_CDN_TAG = 'wasm-de154e10e96a0784-p6';
+    const WASM_GZ_HASH = '5c169a90e3904c6b';
+    const WASM_CDN_TAG = 'wasm-5c169a90e3904c6b-p6';
     const WASM_PARTS = [
-      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '50d35236433380ff', size: 3986914 },
-      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: 'fa44986fed42df2e', size: 3986914 },
-      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '68d297fbbabb6264', size: 3986914 },
-      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: 'd46cfc499871448e', size: 3986914 },
-      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '9970b63c7938bfe9', size: 3986914 },
-      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '4df7e64aab9adf77', size: 3986911 }
+      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '962c73d1ff4668c3', size: 3986956 },
+      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '77d05447c011e857', size: 3986956 },
+      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '6a7e846cde4b4048', size: 3986956 },
+      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: 'dc5bd4fb11326d8e', size: 3986956 },
+      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: 'e00c1ca53eed6b9c', size: 3986956 },
+      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '201bff53be611f19', size: 3986954 }
     ];
     // 6×4MB 真·多线程并发分片下载器：
     // 1) 并行 HEAD 测速选出最快的 6 个 CDN 节点，将分片轮询分配到 Top-3 不同 CDN 域名并发拉取；
