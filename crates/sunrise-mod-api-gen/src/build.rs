@@ -125,6 +125,11 @@ fn generate_with_vocab(
         write_vocab_output(out_dir, name, &code, &inventory, &vocab_root)?;
         syn::parse_file(&code).map_err(|e| format!("generated Rust: {name}: {e}"))?;
     }
+    let (wire_v2_host, wire_v2_guest) = super::wire_v2::generate_host_and_guest(root, &areas)?;
+    write_if_changed(out_dir.join(super::wire_v2::HOST_OUTPUT), wire_v2_host)
+        .map_err(|e| e.to_string())?;
+    write_if_changed(out_dir.join(super::wire_v2::GUEST_OUTPUT), wire_v2_guest)
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 

@@ -297,6 +297,7 @@ fn lookup_setting_key(name: &str) -> Option<mod_api::SettingKey> {
 thread_local! {
     static ACTIVE_SCOPE: RefCell<ActiveScope> = RefCell::new(ActiveScope::default());
     static PENDING_HOST_REPLY: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static PENDING_WIRE_V2_REPLY: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static WARNED_OPS: RefCell<HashSet<i32>> = RefCell::new(HashSet::new());
 }
 
@@ -466,6 +467,85 @@ pub extern "C" fn sr_wasm_horizon_host(
         *cell.borrow_mut() = reply;
     });
     len as i32
+}
+
+// ─── Sunrise Wire ABI v2 Host Exports (auto-generated full host surface) ─────
+
+#[unsafe(export_name = "sr_wasm_wire_v2_abi")]
+pub extern "C" fn sr_wasm_wire_v2_abi() -> u64 {
+    mod_api::wire_v2_host::WIRE_V2_ABI_FINGERPRINT
+}
+
+#[unsafe(export_name = "sr_wasm_wire_v2_host")]
+pub extern "C" fn sr_wasm_wire_v2_host(
+    op: u32,
+    req_ptr: *const u8,
+    req_len: u32,
+    out_ptr: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    let req: &[u8] = if req_len == 0 || req_ptr.is_null() {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(req_ptr, req_len as usize) }
+    };
+
+    // Reserved op 0: guest log / panic diagnostic message.
+    if op == 0 {
+        if let Ok(msg) = std::str::from_utf8(req) {
+            log::warn!("[wmod-v2] {msg}");
+        }
+        return 0;
+    }
+
+    let result = with_scope(|s| {
+        let mut scope = mod_api::wire_v2_host::WireV2HostScope {
+            host: None,
+            host_mut: None,
+            server_ref: s.server.map(|p| unsafe { &*p }),
+            server: s.server_mut.map(|p| unsafe { &mut *p }),
+            client_ref: s.client.map(|p| unsafe { &*p }),
+            client: s.client_mut.map(|p| unsafe { &mut *p }),
+            draw: s.draw.map(|p| unsafe { &mut *p }),
+        };
+        mod_api::wire_v2_host::dispatch_wire_v2_host(op, req, &mut scope)
+    });
+
+    match result {
+        Ok(reply) => {
+            let len = reply.len();
+            if len == 0 {
+                return 0;
+            }
+            if len <= out_cap as usize && !out_ptr.is_null() {
+                unsafe {
+                    std::ptr::copy_nonoverlapping(reply.as_ptr(), out_ptr, len);
+                }
+                return len as i32;
+            }
+            PENDING_WIRE_V2_REPLY.with(|cell| {
+                *cell.borrow_mut() = reply;
+            });
+            len as i32
+        }
+        Err(mod_api::wire_v2_host::WireV2HostError::UnknownOpcode(_)) => -1,
+        Err(mod_api::wire_v2_host::WireV2HostError::ScopeUnavailable) => -2,
+        Err(mod_api::wire_v2_host::WireV2HostError::Decode(_)) => -3,
+    }
+}
+
+#[unsafe(export_name = "sr_wasm_wire_v2_host_reply")]
+pub extern "C" fn sr_wasm_wire_v2_host_reply(out_ptr: *mut u8, out_cap: u32) -> i32 {
+    PENDING_WIRE_V2_REPLY.with(|cell| {
+        let reply = std::mem::take(&mut *cell.borrow_mut());
+        let n = reply.len().min(out_cap as usize);
+        if n > 0 && !out_ptr.is_null() {
+            unsafe {
+                std::ptr::copy_nonoverlapping(reply.as_ptr(), out_ptr, n);
+            }
+        }
+        n as i32
+    })
 }
 
 #[unsafe(export_name = "sr_wasm_horizon_host_reply")]

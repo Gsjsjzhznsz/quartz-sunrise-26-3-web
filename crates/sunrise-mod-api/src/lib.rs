@@ -71,3 +71,64 @@ mod parts;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+
+/// Standalone WASM guest runtime for Sunrise Wire ABI v2.
+#[cfg(feature = "wasm-guest")]
+#[doc(hidden)]
+pub mod wasm_guest;
+
+#[cfg(feature = "wasm-guest")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __export_wire_v2_guest {
+    ($ctor:path) => {
+        #[cfg(target_arch = "wasm32")]
+        #[doc(hidden)]
+        mod __sunrise_wire_v2_exports {
+            #[unsafe(no_mangle)]
+            pub extern "C" fn sr_wire_v2_abi() -> u64 {
+                $crate::wasm_guest::abi_fingerprint()
+            }
+            #[unsafe(no_mangle)]
+            pub extern "C" fn sr_wire_v2_alloc(len: u32) -> *mut u8 {
+                $crate::wasm_guest::guest_alloc(len)
+            }
+            #[unsafe(no_mangle)]
+            pub extern "C" fn sr_wire_v2_dealloc(ptr: *mut u8, len: u32) {
+                $crate::wasm_guest::guest_dealloc(ptr, len)
+            }
+            #[unsafe(no_mangle)]
+            pub extern "C" fn sr_wire_v2_subscriptions(out_ptr: *mut u8, out_cap: u32) -> i32 {
+                $crate::wasm_guest::guest_subscriptions(super::$ctor, out_ptr, out_cap)
+            }
+            #[unsafe(no_mangle)]
+            pub extern "C" fn sr_wire_v2_hook(
+                hook_id: i32,
+                req_ptr: *const u8,
+                req_len: u32,
+                out_ptr: *mut u8,
+                out_cap: u32,
+            ) -> i32 {
+                $crate::wasm_guest::guest_call_hook(
+                    super::$ctor,
+                    hook_id,
+                    req_ptr,
+                    req_len,
+                    out_ptr,
+                    out_cap,
+                )
+            }
+            #[unsafe(no_mangle)]
+            pub extern "C" fn sr_wire_v2_hook_reply(out_ptr: *mut u8, out_cap: u32) -> i32 {
+                $crate::wasm_guest::guest_hook_reply(out_ptr, out_cap)
+            }
+        }
+    };
+}
+
+#[cfg(not(feature = "wasm-guest"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __export_wire_v2_guest {
+    ($ctor:path) => {};
+}

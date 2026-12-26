@@ -267,7 +267,7 @@ fn expand(mut implementation: ItemImpl, export: bool) -> TokenStream {
     }
     let export = if export && part.is_none() {
         let ty = &implementation.self_ty;
-        quote! { pub fn hooks() -> Box<dyn mod_api::Hooks> { Box::new(<#ty as Default>::default()) } }
+        quote! { pub fn hooks() -> Box<dyn mod_api::Hooks> { Box::new(<#ty as Default>::default()) } mod_api::__export_wire_v2_guest!(hooks); }
     } else {
         quote!()
     };

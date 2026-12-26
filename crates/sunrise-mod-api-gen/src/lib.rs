@@ -12,6 +12,7 @@ mod hook_wiring;
 pub use game_modules::materialize_generated_host;
 mod hook_fill;
 mod host;
+mod wire_v2;
 #[cfg(test)]
 mod layout;
 mod parts;

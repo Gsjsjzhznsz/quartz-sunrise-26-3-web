@@ -13,7 +13,7 @@ mod-render = { package = "sunrise-mod-render", path = "../sunrise-mod-render", o
 sunrise-client = { path = "../sunrise-client", default-features = false }
 sunrise-hooks = { path = "../sunrise-hooks" }
 
-mod-api = { package = "sunrise-mod-api", path = "../sunrise-mod-api" }
+mod-api = { package = "sunrise-mod-api", path = "../sunrise-mod-api", features = ["wasm-host"] }
 
 log = "0.4"
 libloading = "0.8"

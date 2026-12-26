@@ -184,7 +184,7 @@ pub(crate) enum Tier {
 }
 
 impl Tier {
-    const ALL: [Tier; 7] = [
+    pub(crate) const ALL: [Tier; 7] = [
         Tier::Host,
         Tier::ServerHost,
         Tier::ClientHost,
@@ -193,7 +193,7 @@ impl Tier {
         Tier::BackendMut,
         Tier::ClientBackendMut,
     ];
-    fn suffix(self) -> &'static str {
+    pub(crate) fn suffix(self) -> &'static str {
         match self {
             Tier::Host => "Host",
             Tier::ServerHost => "ServerHost",
@@ -293,10 +293,10 @@ pub(crate) struct Area {
 }
 
 impl Area {
-    fn trait_name(&self, tier: Tier) -> String {
+    pub(crate) fn trait_name(&self, tier: Tier) -> String {
         format!("{}{}", self.camel, tier.suffix())
     }
-    fn trait_path(&self, tier: Tier) -> String {
+    pub(crate) fn trait_path(&self, tier: Tier) -> String {
         format!("crate::host::{}::{}", self.stem, self.trait_name(tier))
     }
 }
