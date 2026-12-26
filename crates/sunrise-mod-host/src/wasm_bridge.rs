@@ -1739,6 +1739,46 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.put(&v);
             w.into_bytes()
         }
+        322 => {
+            // EntitiesBackend::entity_name(entity: EntityRef) -> Option<String>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.name(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.name(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.name(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.name(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        324 => {
+            // EntitiesBackend::entity_classification(entity: EntityRef) -> Option<MobCategory>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.classification(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.classification(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        326 => {
+            // EntitiesBackend::entity_position(entity: EntityRef) -> Option<[f64; 3]>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.position(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.position(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.position(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.position(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
         327 => {
             // EntitiesBackend::entity_block_position(entity: EntityRef) -> Option<[i32; 3]>
             let v = r.take::<EntityRef>().ok().and_then(|entity| {
@@ -1748,6 +1788,90 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                         .or_else(|| s.server.and_then(|p| unsafe { entity.block_position(&*p) }))
                         .or_else(|| s.client_mut.and_then(|p| unsafe { entity.block_position(&*p) }))
                         .or_else(|| s.client.and_then(|p| unsafe { entity.block_position(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        328 => {
+            // EntitiesBackend::entity_rotation(entity: EntityRef) -> Option<[f32; 2]>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.rotation(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.rotation(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.rotation(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.rotation(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        329 => {
+            // EntitiesBackend::entity_kind(entity: EntityRef) -> Option<EntityTypeKey>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.kind(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.kind(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.kind(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.kind(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        330 => {
+            // EntitiesBackend::entity_level(entity: EntityRef) -> Option<LevelRef>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.level(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.level(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.level(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.level(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        338 => {
+            // EntitiesBackend::entity_on_ground(entity: EntityRef) -> Option<bool>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.on_ground(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.on_ground(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.on_ground(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.on_ground(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        339 => {
+            // EntitiesBackend::entity_bounding_box(entity: EntityRef) -> Option<[[f64; 3]; 2]>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.bounding_box(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.bounding_box(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.bounding_box(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.bounding_box(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        340 => {
+            // EntitiesBackend::entity_eye_height(entity: EntityRef) -> Option<f64>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.eye_height(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.eye_height(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.eye_height(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.eye_height(&*p) }))
                 })
             });
             w.put(&v);
@@ -1767,6 +1891,66 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.put(&v);
             w.into_bytes()
         }
+        349 => {
+            // EntitiesBackend::entity_head_yaw(entity: EntityRef) -> Option<f32>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.head_yaw(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.head_yaw(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        364 => {
+            // EntitiesBackend::entity_spectator(entity: EntityRef) -> Option<bool>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.spectator(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.spectator(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        366 => {
+            // EntitiesBackend::entity_is_crouching(entity: EntityRef) -> Option<bool>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.is_crouching(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.is_crouching(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        367 => {
+            // EntitiesBackend::entity_is_sprinting(entity: EntityRef) -> Option<bool>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.is_sprinting(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.is_sprinting(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        378 => {
+            // EntitiesBackend::entity_glowing(entity: EntityRef) -> Option<bool>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.glowing(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.glowing(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
         381 => {
             // EntitiesBackend::entity_tick_count(entity: EntityRef) -> Option<i32>
             let v = r.take::<EntityRef>().ok().and_then(|entity| {
@@ -1776,6 +1960,18 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                         .or_else(|| s.server.and_then(|p| unsafe { entity.tick_count(&*p) }))
                         .or_else(|| s.client_mut.and_then(|p| unsafe { entity.tick_count(&*p) }))
                         .or_else(|| s.client.and_then(|p| unsafe { entity.tick_count(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        382 => {
+            // EntitiesBackend::entity_is_invisible(entity: EntityRef) -> Option<bool>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.is_invisible(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.is_invisible(&*p) }))
                 })
             });
             w.put(&v);

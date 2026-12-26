@@ -32,6 +32,27 @@ pub fn refusal_within(text: &str, max_bytes: usize) -> Option<(Option<usize>, St
 
 /// Runs `work` on a thread with a 64 MiB stack and returns its result, or why it failed (the
 /// thread failed to spawn or `work` panicked).
+///
+/// On `wasm32`, spawning a scoped helper thread from the browser main thread (`w0`) and
+/// blocking in `.join()` deadlocks the JS event loop (and a 64 MiB stack exhausts the worker
+/// stack arena), so run inline under `catch_unwind` instead.
+#[cfg(target_arch = "wasm32")]
+pub fn guarded<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|panic| {
+        format!(
+            "the shader check panicked: {}",
+            panic
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or(panic.downcast_ref::<&str>().copied())
+                .unwrap_or("no reason given")
+        )
+    })
+}
+
+/// Runs `work` on a thread with a 64 MiB stack and returns its result, or why it failed (the
+/// thread failed to spawn or `work` panicked).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn guarded<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, String> {
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new()
