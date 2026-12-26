@@ -1847,6 +1847,23 @@ impl ResolvedSources {
         if self.failures.is_empty() {
             Ok(())
         } else {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let total = self.failures.len();
+                let sample: Vec<&str> = self
+                    .failures
+                    .iter()
+                    .take(5)
+                    .map(|(_, msg)| msg.as_str())
+                    .collect();
+                log::warn!(
+                    "wasm: skipping {total} refused mod/datapack recipes so startup can continue (first {}: {})",
+                    sample.len(),
+                    sample.join(" | ")
+                );
+                return Ok(());
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             Err(load_failed(self.failures.clone()))
         }
     }
@@ -1912,8 +1929,22 @@ impl ResolvedSources {
             let recipe_type = match mod_kinds::recipe_type(&name, serializer) {
                 Ok(recipe_type) => recipe_type,
                 Err(failure) => {
-                    resolved.failures.push((name, failure));
-                    continue;
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        resolved.failures.push((name.clone(), failure));
+                        resolved.recipes.push(Arc::new(ResolvedRecipe {
+                            name,
+                            file,
+                            recipe_type: None,
+                            decoded: DecodedRecipe::Ignored,
+                        }));
+                        continue;
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        resolved.failures.push((name, failure));
+                        continue;
+                    }
                 }
             };
             if let IngredientInput::Network(types) = input
