@@ -81,7 +81,7 @@ pub mod wasm_guest;
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __export_wire_v2_guest {
-    ($ctor:path) => {
+    ($ctor:ident) => {
         #[cfg(target_arch = "wasm32")]
         #[doc(hidden)]
         mod __sunrise_wire_v2_exports {
@@ -130,5 +130,5 @@ macro_rules! __export_wire_v2_guest {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __export_wire_v2_guest {
-    ($ctor:path) => {};
+    ($ctor:ident) => {};
 }
