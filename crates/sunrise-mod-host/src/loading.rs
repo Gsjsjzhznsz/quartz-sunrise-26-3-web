@@ -350,7 +350,9 @@ pub fn main_with(
                     .copied()
                     .filter(|&i| {
                         let m = manifests[i];
-                        !code_ids.contains(m.id.as_str()) && m.wasm.is_some()
+                        !code_ids.contains(m.id.as_str())
+                            && (m.wasm.is_some()
+                                || crate::wasm_bridge::is_linked_mod(m.id.as_str()))
                     })
                     .map(|i| (manifests[i].id.as_str(), manifests[i].side))
                     .collect();

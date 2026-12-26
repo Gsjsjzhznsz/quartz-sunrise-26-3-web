@@ -9,10 +9,12 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
+use mod_api::prelude::KeysBackend as _;
 use mod_api::wire::{Reader, Writer};
 use mod_api::{
     AttackEntityEvent, BlockClick, BlockEntityPart, BlockEntityTypeKey, BlockKey, BlockPart,
-    BlockState, EntityRef, HostBlockStates, KeyRegistration, LevelRef,
+    BlockState, EffectCategory, EffectKey, EnchantmentKey, EntityRef, EntityTypeKey, FluidKey,
+    HostBlockStates, KeyRegistration, LevelRef, MenuKey,
     ClientHost, ClientLevelLoadEvent, ClientLevelUnloadEvent, ClientTickPostEvent,
     ClientTickPreEvent, ComputeFovEvent, Dist, DrawContext, ExperienceOrbMergeEvent, Flow,
     GuiLayerPostEvent, GuiLayerPreEvent, HookId, HostSide, Identifier, InputKeyEvent,
@@ -489,6 +491,25 @@ fn with_scope<R>(f: impl FnOnce(ActiveScope) -> R) -> R {
 
 fn ok_unit() -> Vec<u8> {
     vec![0u8]
+}
+
+fn with_keys_backend<R>(f: impl Fn(&dyn mod_api::Backend) -> Option<R>) -> Option<R> {
+    with_scope(|s| {
+        s.server_mut
+            .and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(&f))
+            .or_else(|| {
+                s.server
+                    .and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(&f))
+            })
+            .or_else(|| {
+                s.client_mut
+                    .and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(&f))
+            })
+            .or_else(|| {
+                s.client
+                    .and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(&f))
+            })
+    })
 }
 
 fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
@@ -1977,6 +1998,79 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.put(&v);
             w.into_bytes()
         }
+        427 => {
+            // KeysBackend::block_key_id(key: BlockKey) -> Option<&str>
+            let v: Option<String> = r.take::<BlockKey>().ok().and_then(|key| {
+                with_keys_backend(|b| b.block_key_id(key).map(str::to_owned))
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        428 => {
+            // KeysBackend::item_key_id(key: ItemKey) -> Option<&str>
+            let v: Option<String> = r.take::<ItemKey>().ok().and_then(|key| {
+                with_keys_backend(|b| b.item_key_id(key).map(str::to_owned))
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        429 => {
+            // KeysBackend::effect_key_id(key: EffectKey) -> Option<&str>
+            let v: Option<String> = r.take::<EffectKey>().ok().and_then(|key| {
+                with_keys_backend(|b| b.effect_key_id(key).map(str::to_owned))
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        430 => {
+            // KeysBackend::effect_category(key: EffectKey) -> Option<EffectCategory>
+            let v: Option<EffectCategory> = r
+                .take::<EffectKey>()
+                .ok()
+                .and_then(|key| with_keys_backend(|b| b.effect_category(key)));
+            w.put(&v);
+            w.into_bytes()
+        }
+        431 => {
+            // KeysBackend::fluid_key_id(key: FluidKey) -> Option<&str>
+            let v: Option<String> = r.take::<FluidKey>().ok().and_then(|key| {
+                with_keys_backend(|b| b.fluid_key_id(key).map(str::to_owned))
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        432 => {
+            // KeysBackend::block_entity_type_key_id(key: BlockEntityTypeKey) -> Option<&str>
+            let v: Option<String> = r.take::<BlockEntityTypeKey>().ok().and_then(|key| {
+                with_keys_backend(|b| b.block_entity_type_key_id(key).map(str::to_owned))
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        433 => {
+            // KeysBackend::entity_type_key_id(key: EntityTypeKey) -> Option<RegistryName>
+            let v: Option<String> = r.take::<EntityTypeKey>().ok().and_then(|key| {
+                with_keys_backend(|b| b.entity_type_key_id(key).map(|n| n.as_str().to_owned()))
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        434 => {
+            // KeysBackend::menu_key_id(key: MenuKey) -> Option<RegistryName>
+            let v: Option<String> = r.take::<MenuKey>().ok().and_then(|key| {
+                with_keys_backend(|b| b.menu_key_id(key).map(|n| n.as_str().to_owned()))
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        435 => {
+            // KeysBackend::enchantment_key_id(key: EnchantmentKey) -> Option<RegistryName>
+            let v: Option<String> = r.take::<EnchantmentKey>().ok().and_then(|key| {
+                with_keys_backend(|b| b.enchantment_key_id(key).map(|n| n.as_str().to_owned()))
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
         463 => {
             // LevelsBackend::level_all_entities(level: LevelRef) -> Option<Vec<EntityRef>>
             let v: Option<Vec<EntityRef>> = r.take::<LevelRef>().ok().and_then(|level| {
@@ -3227,6 +3321,10 @@ impl mod_api::Hooks for WasmBridgeMod {
             Flow::Continue
         }
     }
+}
+
+pub(crate) fn is_linked_mod(id: &str) -> bool {
+    js_has_linked_mod(id)
 }
 
 fn js_has_linked_mod(id: &str) -> bool {
