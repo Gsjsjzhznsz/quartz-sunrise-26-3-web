@@ -11,10 +11,10 @@
 Error.stackTraceLimit = 100;
 
 import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close, sr_http_request, sr_http_read_more } from './sr-host.js?v=eeea723199fa4a16';
-import { wasmModManager } from './sr-wasm-mods.js?v=c0be8621edf22886';
+import { wasmModManager } from './sr-wasm-mods.js?v=098f140ad9a8884e';
 import { createNetSab } from './sr-net-ipc.js?v=13976601f75b26f8';
 import { CrashGuardian } from './crash-guardian.js?v=e585ed49876974c1';
-import * as glue from './out/sunrise_client.js?v=e775e1b946fe4df4';
+import * as glue from './out/sunrise_client.js?v=7bf24da1240c17b2';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
 
@@ -1830,15 +1830,15 @@ async function boot() {
     // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
-    const WASM_GZ_HASH = '5c169a90e3904c6b';
-    const WASM_CDN_TAG = 'wasm-5c169a90e3904c6b-p6';
+    const WASM_GZ_HASH = '5a3c87ce46309b12';
+    const WASM_CDN_TAG = 'wasm-5a3c87ce46309b12-p6';
     const WASM_PARTS = [
-      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '962c73d1ff4668c3', size: 3986956 },
-      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '77d05447c011e857', size: 3986956 },
-      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '6a7e846cde4b4048', size: 3986956 },
-      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: 'dc5bd4fb11326d8e', size: 3986956 },
-      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: 'e00c1ca53eed6b9c', size: 3986956 },
-      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '201bff53be611f19', size: 3986954 }
+      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '9c8791712210001b', size: 4003253 },
+      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: 'b302966b6ca28ec7', size: 4003253 },
+      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '7663ebc701d7cd5b', size: 4003253 },
+      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '35d35cee465af76e', size: 4003253 },
+      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: 'd41029162d80dc48', size: 4003253 },
+      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '97f180c0ba7f569b', size: 4003248 }
     ];
     // 6×4MB 真·多线程并发分片下载器：
     // 1) 并行 HEAD 测速选出最快的 6 个 CDN 节点，将分片轮询分配到 Top-3 不同 CDN 域名并发拉取；
