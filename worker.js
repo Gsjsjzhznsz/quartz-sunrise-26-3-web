@@ -11,7 +11,7 @@ import {
   sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close,
   sr_lan_open, sr_lan_accept, sr_lan_close, sr_http_request, sr_http_read_more,
 } from './sr-host.js?v=eeea723199fa4a16';
-import { wasmModManager } from './sr-wasm-mods.js?v=2ff14bc691527411';
+import { wasmModManager } from './sr-wasm-mods.js?v=d51230ec655ac037';
 import * as glue from './out/sunrise_client.js?v=597e255a23ea1096';
 
 let ctrl = null;

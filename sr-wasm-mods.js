@@ -326,6 +326,296 @@ function prependHostSideZero(bytes) {
   return out;
 }
 
+// ─── Sunrise v2 <-> Horizon v1 Wire Translation Helpers ────────────────────────
+const _utf8Dec = new TextDecoder('utf-8', { fatal: false });
+const _utf8Enc = new TextEncoder();
+
+function _readStr(bytes, dv, pos) {
+  if (pos + 4 > bytes.byteLength) return null;
+  const len = dv.getUint32(pos, true);
+  if (pos + 4 + len > bytes.byteLength) return null;
+  return { str: _utf8Dec.decode(bytes.subarray(pos + 4, pos + 4 + len)), next: pos + 4 + len };
+}
+
+function _skipNbtTag(bytes, dv, pos, depth = 0) {
+  if (depth > 32 || pos + 4 > bytes.byteLength) return -1;
+  const tag = dv.getUint32(pos, true);
+  pos += 4;
+  switch (tag) {
+    case 0: return pos; // End
+    case 1: return pos + 1 <= bytes.byteLength ? pos + 1 : -1; // Byte
+    case 2: return pos + 2 <= bytes.byteLength ? pos + 2 : -1; // Short
+    case 3: case 5: return pos + 4 <= bytes.byteLength ? pos + 4 : -1; // Int / Float
+    case 4: case 6: return pos + 8 <= bytes.byteLength ? pos + 8 : -1; // Long / Double
+    case 7: { // ByteArray
+      if (pos + 4 > bytes.byteLength) return -1;
+      const n = dv.getUint32(pos, true); pos += 4 + n;
+      return pos <= bytes.byteLength ? pos : -1;
+    }
+    case 8: { // String
+      if (pos + 4 > bytes.byteLength) return -1;
+      const n = dv.getUint32(pos, true); pos += 4 + n;
+      return pos <= bytes.byteLength ? pos : -1;
+    }
+    case 9: { // List
+      if (pos + 4 > bytes.byteLength) return -1;
+      const n = dv.getUint32(pos, true); pos += 4;
+      for (let i = 0; i < n; i++) {
+        pos = _skipNbtTag(bytes, dv, pos, depth + 1);
+        if (pos < 0) return -1;
+      }
+      return pos;
+    }
+    case 10: { // Compound
+      if (pos + 4 > bytes.byteLength) return -1;
+      const n = dv.getUint32(pos, true); pos += 4;
+      for (let i = 0; i < n; i++) {
+        const k = _readStr(bytes, dv, pos);
+        if (!k) return -1;
+        pos = _skipNbtTag(bytes, dv, k.next, depth + 1);
+        if (pos < 0) return -1;
+      }
+      return pos;
+    }
+    case 11: { // IntArray
+      if (pos + 4 > bytes.byteLength) return -1;
+      const n = dv.getUint32(pos, true); pos += 4 + n * 4;
+      return pos <= bytes.byteLength ? pos : -1;
+    }
+    case 12: { // LongArray
+      if (pos + 4 > bytes.byteLength) return -1;
+      const n = dv.getUint32(pos, true); pos += 4 + n * 8;
+      return pos <= bytes.byteLength ? pos : -1;
+    }
+    default: return -1;
+  }
+}
+
+function _skipTextStyleV2(bytes, dv, pos, depth = 0) {
+  if (depth > 16 || pos + 11 > bytes.byteLength) return -1;
+  // 1: color Option<TextColor> (0=Named u32, 1=Rgb u32)
+  const hasColor = bytes[pos++]; if (hasColor > 1) return -1;
+  if (hasColor) { if (pos + 8 > bytes.byteLength) return -1; pos += 8; }
+  // 2: shadow_color Option<u32>
+  const hasShadow = bytes[pos++]; if (hasShadow > 1) return -1;
+  if (hasShadow) { if (pos + 4 > bytes.byteLength) return -1; pos += 4; }
+  // 3..7: bold, italic, underlined, strikethrough, obfuscated (5 Option<bool>)
+  for (let i = 0; i < 5; i++) {
+    if (pos >= bytes.byteLength) return -1;
+    const has = bytes[pos++]; if (has > 1) return -1;
+    if (has) { if (pos >= bytes.byteLength) return -1; pos += 1; }
+  }
+  // 8: insertion Option<String>
+  if (pos >= bytes.byteLength) return -1;
+  const hasIns = bytes[pos++]; if (hasIns > 1) return -1;
+  if (hasIns) { const r = _readStr(bytes, dv, pos); if (!r) return -1; pos = r.next; }
+  // 9: click Option<TextClick> (disc u32 + payload)
+  if (pos >= bytes.byteLength) return -1;
+  const hasClick = bytes[pos++]; if (hasClick > 1) return -1;
+  if (hasClick) {
+    if (pos + 4 > bytes.byteLength) return -1;
+    const cd = dv.getUint32(pos, true); pos += 4;
+    if (cd <= 4) { const r = _readStr(bytes, dv, pos); if (!r) return -1; pos = r.next; }
+    else if (cd === 5) { if (pos + 4 > bytes.byteLength) return -1; pos += 4; }
+    else return -1;
+  }
+  // 10: hover Option<TextHover>
+  if (pos >= bytes.byteLength) return -1;
+  const hasHover = bytes[pos++]; if (hasHover > 1) return -1;
+  if (hasHover) {
+    if (pos + 4 > bytes.byteLength) return -1;
+    const hd = dv.getUint32(pos, true); pos += 4;
+    if (hd === 0) { // ShowText(Text)
+      const t = _parseTextV2(bytes, dv, pos, depth + 1);
+      if (!t) return -1;
+      pos = t.next;
+    } else return -1;
+  }
+  // 11: font Option<String>
+  if (pos >= bytes.byteLength) return -1;
+  const hasFont = bytes[pos++]; if (hasFont > 1) return -1;
+  if (hasFont) { const r = _readStr(bytes, dv, pos); if (!r) return -1; pos = r.next; }
+  // metadata: Tag
+  return _skipNbtTag(bytes, dv, pos, depth + 1);
+}
+
+function _parseTextV2(bytes, dv, startPos, depth = 0) {
+  if (depth > 16 || startPos + 4 > bytes.byteLength) return null;
+  let pos = startPos;
+  const contentStart = pos;
+  const disc = dv.getUint32(pos, true); pos += 4;
+  let plain = '';
+  let simpleContent = true;
+  if (disc === 0) { // Literal(String)
+    const r = _readStr(bytes, dv, pos); if (!r) return null;
+    plain = r.str; pos = r.next;
+  } else if (disc === 1) { // Translatable { key, fallback: Option<String>, arguments: Vec<Text> }
+    const k = _readStr(bytes, dv, pos); if (!k) return null;
+    plain = k.str; pos = k.next;
+    if (pos >= bytes.byteLength) return null;
+    const hasFb = bytes[pos++]; if (hasFb > 1) return null;
+    if (hasFb) { const fb = _readStr(bytes, dv, pos); if (!fb) return null; plain = fb.str; pos = fb.next; }
+    if (pos + 4 > bytes.byteLength) return null;
+    const argCount = dv.getUint32(pos, true); pos += 4;
+    if (argCount > 0) simpleContent = false;
+    for (let i = 0; i < argCount; i++) {
+      const a = _parseTextV2(bytes, dv, pos, depth + 1);
+      if (!a) return null;
+      pos = a.next;
+    }
+  } else if (disc === 2) { // Keybind(String)
+    const r = _readStr(bytes, dv, pos); if (!r) return null;
+    plain = r.str; pos = r.next;
+  } else if (disc === 3) { // Selector { pattern, separator: Option<Text> }
+    const r = _readStr(bytes, dv, pos); if (!r) return null;
+    plain = r.str; pos = r.next;
+    if (pos >= bytes.byteLength) return null;
+    const hasSep = bytes[pos++]; if (hasSep > 1) return null;
+    if (hasSep) { simpleContent = false; const sep = _parseTextV2(bytes, dv, pos, depth + 1); if (!sep) return null; pos = sep.next; }
+  } else if (disc === 4) { // Score { name, objective }
+    const n = _readStr(bytes, dv, pos); if (!n) return null;
+    const o = _readStr(bytes, dv, n.next); if (!o) return null;
+    plain = n.str; pos = o.next;
+  } else {
+    return null;
+  }
+  const styleStart = pos;
+  const styleEnd = _skipTextStyleV2(bytes, dv, styleStart, depth + 1);
+  if (styleEnd < 0) return null;
+  pos = styleEnd;
+  if (pos + 4 > bytes.byteLength) return null;
+  const childCount = dv.getUint32(pos, true); pos += 4;
+  for (let i = 0; i < childCount; i++) {
+    const ch = _parseTextV2(bytes, dv, pos, depth + 1);
+    if (!ch) return null;
+    plain += ch.plain;
+    pos = ch.next;
+  }
+  const metaStart = pos;
+  const metaEnd = _skipNbtTag(bytes, dv, metaStart, depth + 1);
+  if (metaEnd < 0) return null;
+  return {
+    next: metaEnd,
+    plain,
+    simple: simpleContent && childCount === 0,
+    contentStart,
+    styleEnd,
+    metaStart,
+    metaEnd,
+  };
+}
+
+function _encodeV1LiteralText(str) {
+  const sb = _utf8Enc.encode(str);
+  // [1u32, 0u32, 0u8] + [0u32 (Literal), len u32, sb] + [11 zero opts, 10u32, 0u32] + [10u32, 0u32]
+  const out = new Uint8Array(9 + 8 + sb.byteLength + 19 + 8);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, 1, true);
+  dv.setUint32(4, 0, true);
+  out[8] = 0;
+  dv.setUint32(9, 0, true);
+  dv.setUint32(13, sb.byteLength, true);
+  out.set(sb, 17);
+  const styleMeta = 17 + sb.byteLength + 11;
+  dv.setUint32(styleMeta, 10, true);
+  dv.setUint32(styleMeta + 4, 0, true);
+  dv.setUint32(styleMeta + 8, 10, true);
+  dv.setUint32(styleMeta + 12, 0, true);
+  return out;
+}
+
+function translateTextV2ToV1(bytes, dv, startPos) {
+  const parsed = _parseTextV2(bytes, dv, startPos, 0);
+  if (!parsed) return null;
+  if (parsed.simple) {
+    const part1 = bytes.subarray(parsed.contentStart, parsed.styleEnd);
+    const part2 = bytes.subarray(parsed.metaStart, parsed.metaEnd);
+    const out = new Uint8Array(9 + part1.byteLength + part2.byteLength);
+    const odv = new DataView(out.buffer);
+    odv.setUint32(0, 1, true);
+    odv.setUint32(4, 0, true);
+    out[8] = 0;
+    out.set(part1, 9);
+    out.set(part2, 9 + part1.byteLength);
+    return { v1Bytes: out, next: parsed.next };
+  }
+  return { v1Bytes: _encodeV1LiteralText(parsed.plain), next: parsed.next };
+}
+
+function translateScreenViewV2ToV1(reqBytes) {
+  const dv = new DataView(reqBytes.buffer, reqBytes.byteOffset, reqBytes.byteLength);
+  const idR = _readStr(reqBytes, dv, 0);
+  if (!idR) return null;
+  let pos = idR.next;
+  if (pos >= reqBytes.byteLength) return null;
+  const hasMenu = reqBytes[pos++];
+  if (hasMenu > 1) return null;
+  if (hasMenu) {
+    const mR = _readStr(reqBytes, dv, pos);
+    if (!mR) return null;
+    pos = mR.next;
+  }
+  if (pos >= reqBytes.byteLength) return null;
+  const titleTagPos = pos;
+  const hasTitle = reqBytes[pos++];
+  if (hasTitle > 1) return null;
+  let titleV1 = null;
+  if (hasTitle) {
+    const tr = translateTextV2ToV1(reqBytes, dv, pos);
+    if (!tr) return null;
+    titleV1 = tr.v1Bytes;
+    pos = tr.next;
+  }
+  // Fixed tail of ScreenView: rect(16) + slots(8) + mouse(8) + partial_tick(4) = 36 bytes
+  if (pos + 36 > reqBytes.byteLength) return null;
+  const fixedTail = reqBytes.subarray(pos, pos + 36);
+  const tailOffset = pos + 36;
+  if (!hasTitle) {
+    return { svBytes: reqBytes.subarray(0, tailOffset), tailOffset };
+  }
+  const prefix = reqBytes.subarray(0, titleTagPos + 1);
+  const out = new Uint8Array(prefix.byteLength + titleV1.byteLength + 36);
+  out.set(prefix, 0);
+  out.set(titleV1, prefix.byteLength);
+  out.set(fixedTail, prefix.byteLength + titleV1.byteLength);
+  return { svBytes: out, tailOffset };
+}
+
+const _KEY_NAME_TO_GLFW = {
+  escape: 256, enter: 257, tab: 258, backspace: 259, insert: 260, delete: 261,
+  right: 262, left: 263, down: 264, up: 265, 'page.up': 266, 'page.down': 267,
+  home: 268, end: 269, 'caps.lock': 280, 'scroll.lock': 281, 'num.lock': 282,
+  'print.screen': 283, pause: 284, space: 32, apostrophe: 39, comma: 44,
+  minus: 45, period: 46, slash: 47, semicolon: 59, equal: 61,
+  'left.bracket': 91, backslash: 92, 'right.bracket': 93, 'grave.accent': 96,
+  'left.shift': 340, 'left.control': 341, 'left.alt': 342, 'left.win': 343,
+  'right.shift': 344, 'right.control': 345, 'right.alt': 346, 'right.win': 347,
+  'keypad.enter': 335, 'keypad.decimal': 330, 'keypad.divide': 331,
+  'keypad.multiply': 332, 'keypad.subtract': 333, 'keypad.add': 334, 'keypad.equal': 336,
+};
+
+function sunriseKeyToGlfw(keyStr) {
+  if (!keyStr) return 0;
+  let k = keyStr.toLowerCase();
+  if (k.startsWith('key.keyboard.')) k = k.slice(13);
+  else if (k.startsWith('key')) k = k.slice(3);
+  if (_KEY_NAME_TO_GLFW[k] !== undefined) return _KEY_NAME_TO_GLFW[k];
+  if (k.length === 1) {
+    const c = k.charCodeAt(0);
+    if (c >= 97 && c <= 122) return c - 32; // A..Z (65..90)
+    if (c >= 48 && c <= 57) return c;       // 0..9 (48..57)
+  }
+  if (k.startsWith('f') && k.length <= 3) {
+    const n = Number(k.slice(1));
+    if (n >= 1 && n <= 25) return 289 + n;
+  }
+  if (k.startsWith('keypad.') && k.length === 8) {
+    const d = k.charCodeAt(7) - 48;
+    if (d >= 0 && d <= 9) return 320 + d;
+  }
+  return 0;
+}
+
 function adaptHorizonV1Payload(targetOp, incomingId, reqBytes) {
   if (!reqBytes || reqBytes.byteLength === 0) return reqBytes;
   const len = reqBytes.byteLength;
@@ -341,23 +631,115 @@ function adaptHorizonV1Payload(targetOp, incomingId, reqBytes) {
   if (targetOp === 592 && incomingId === 737) {
     return prependHostSideZero(reqBytes);
   }
-  if (targetOp === 486 && incomingId === 557) {
-    return prependHostSideZero(reqBytes);
-  }
   if (targetOp === 554 && incomingId === 588) {
     return prependHostSideZero(reqBytes);
   }
-  if (targetOp === 74 && incomingId === 72 && len >= 6) {
-    const out = reqBytes.slice();
-    const repeat = out[len - 6];
-    out[len - 6] = out[len - 5];
-    out[len - 5] = out[len - 4];
-    out[len - 4] = out[len - 3];
-    out[len - 3] = out[len - 2];
-    out[len - 2] = repeat;
+  // PLAYER_DESTROYED_BLOCK (486): Sunrise v2 BlockState is 6B (u32 block + u16 state),
+  // whereas Horizon v1 BlockState is 8B (u32 block + u32 state). Widen state u16 -> u32.
+  if (targetOp === 486) {
+    const src = (incomingId === 557) ? prependHostSideZero(reqBytes) : reqBytes;
+    if (src.byteLength >= 23) {
+      const out = new Uint8Array(src.byteLength + 2);
+      out.set(src.subarray(0, 22), 0);
+      // bytes 22..24 stay 0x00, 0x00 (zero-extending u16 state to u32)
+      out.set(src.subarray(22), 24);
+      return out;
+    }
+    return src;
+  }
+  // Screen hooks (59, 570, 61, 62): translate ScreenView.title from Sunrise v2 Text -> Horizon v1 text node table
+  if (targetOp === 59 || targetOp === 570 || targetOp === 61 || targetOp === 62) {
+    const sv = translateScreenViewV2ToV1(reqBytes);
+    if (!sv) return reqBytes;
+    const tail = reqBytes.subarray(sv.tailOffset);
+    if (sv.svBytes.byteLength === sv.tailOffset) return reqBytes;
+    const out = new Uint8Array(sv.svBytes.byteLength + tail.byteLength);
+    out.set(sv.svBytes, 0);
+    out.set(tail, sv.svBytes.byteLength);
     return out;
   }
+  // SCREEN_KEY_PRESSED_PRE (74): translate ScreenView + convert key:String -> u32 GLFW keycode
+  if (targetOp === 74) {
+    const sv = translateScreenViewV2ToV1(reqBytes);
+    if (sv) {
+      const dv = new DataView(reqBytes.buffer, reqBytes.byteOffset, len);
+      const keyR = _readStr(reqBytes, dv, sv.tailOffset);
+      if (keyR && keyR.next + 6 <= len) {
+        const keyCode = sunriseKeyToGlfw(keyR.str);
+        const modifiers = dv.getUint32(keyR.next, true);
+        const repeat = reqBytes[keyR.next + 4];
+        const cancelled = reqBytes[keyR.next + 5];
+        const out = new Uint8Array(sv.svBytes.byteLength + 10);
+        const odv = new DataView(out.buffer);
+        out.set(sv.svBytes, 0);
+        const o = sv.svBytes.byteLength;
+        odv.setUint32(o, keyCode, true);
+        odv.setUint32(o + 4, modifiers, true);
+        out[o + 8] = repeat;
+        out[o + 9] = cancelled;
+        return out;
+      }
+    }
+    return reqBytes;
+  }
+  // SCREEN_CHAR_TYPED_PRE (73): translate ScreenView + convert c:u32 -> String + Option(0) + modifiers:u32 + cancelled:u8
+  if (targetOp === 73) {
+    const sv = translateScreenViewV2ToV1(reqBytes);
+    if (sv && sv.tailOffset + 9 <= len) {
+      const dv = new DataView(reqBytes.buffer, reqBytes.byteOffset, len);
+      const cp = dv.getUint32(sv.tailOffset, true);
+      const modifiers = dv.getUint32(sv.tailOffset + 4, true);
+      const cancelled = reqBytes[sv.tailOffset + 8];
+      let chStr = '';
+      try { chStr = String.fromCodePoint(cp); } catch {}
+      const chBytes = _utf8Enc.encode(chStr);
+      const out = new Uint8Array(sv.svBytes.byteLength + 4 + chBytes.byteLength + 6);
+      const odv = new DataView(out.buffer);
+      out.set(sv.svBytes, 0);
+      let o = sv.svBytes.byteLength;
+      odv.setUint32(o, chBytes.byteLength, true); o += 4;
+      out.set(chBytes, o); o += chBytes.byteLength;
+      out[o++] = 0; // field = None
+      odv.setUint32(o, modifiers, true); o += 4;
+      out[o++] = cancelled;
+      return out;
+    }
+    return reqBytes;
+  }
   return reqBytes;
+}
+
+function adaptHorizonV1Reply(targetOp, reply) {
+  if (!reply || reply.byteLength === 0) return reply;
+  // Horizon v1 Flow-returning screen _pre hooks return [Flow: u32][...fields...][cancelled: u8],
+  // whereas Sunrise wasm_bridge.rs expects [cancelled: u8] (1 byte).
+  if (targetOp === 570 || targetOp === 61 || targetOp === 62 || targetOp === 73 || targetOp === 74) {
+    if (reply.byteLength >= 5) {
+      const dv = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
+      const flow = dv.getUint32(0, true);
+      const cancelled = reply[reply.byteLength - 1];
+      return new Uint8Array([(flow !== 0 || cancelled !== 0) ? 1 : 0]);
+    }
+  }
+  // RIGHT_CLICK_BLOCK (25): Horizon v1 returns [Flow: u32][use_block: u32][use_item: u32][cancel_res: u32][cancelled: u8] (17B)
+  // Sunrise wasm_bridge.rs expects 13B without the leading Flow u32.
+  if (targetOp === 25 && reply.byteLength === 17) {
+    const dv = new DataView(reply.buffer, reply.byteOffset, 17);
+    const flow = dv.getUint32(0, true);
+    const out = reply.subarray(4).slice();
+    if (flow !== 0) out[12] = 1;
+    return out;
+  }
+  // RIGHT_CLICK_ITEM (554): Horizon v1 returns [Flow: u32][cancel_res: u32][cancelled: u8] (9B)
+  // Sunrise wasm_bridge.rs expects 5B without the leading Flow u32.
+  if (targetOp === 554 && reply.byteLength === 9) {
+    const dv = new DataView(reply.buffer, reply.byteOffset, 9);
+    const flow = dv.getUint32(0, true);
+    const out = reply.subarray(4).slice();
+    if (flow !== 0) out[4] = 1;
+    return out;
+  }
+  return reply;
 }
 
 // Fallback guest opcode table (verified against Horizon ABI v1 789-hook layout)
@@ -579,6 +961,7 @@ export class WasmModInstance {
     this.usesCount = opts.usesCount || 0;
     this.memBytes = opts.memBytes || 0;
     this.poisoned = false;
+    this.disabledHooks = new Set();
     this.lastError = null;
     this.hostCallCount = 0;
     this.hookCallCount = 0;
@@ -596,6 +979,7 @@ export class WasmModInstance {
     if (this.poisoned) return null;
     const exp = this.modInstance.exports;
     if (this.abiKind === 'wire-v2') {
+      if (this.disabledHooks && this.disabledHooks.has(Number(op) | 0)) return null;
       const allocFn = exp.sr_wire_v2_alloc;
       const deallocFn = exp.sr_wire_v2_dealloc;
       const hookFn = exp.sr_wire_v2_hook;
@@ -636,9 +1020,10 @@ export class WasmModInstance {
         }
         return new Uint8Array(0);
       } catch (e) {
-        this.poisoned = true;
+        const opId = Number(op) | 0;
+        if (this.disabledHooks) this.disabledHooks.add(opId);
         this.lastError = String(e?.message || e);
-        this._onLog(`[wasm-mods] Wire v2 模组 ${this.id} hook(${op}) 执行异常 (lastHostOp=${this.lastHostOp} status=${this.lastHostStatus} rlen=${this.lastHostReplyLen})，已隔离禁用：${this.lastError}`);
+        this._onLog(`[wasm-mods] Wire v2 模组 ${this.id} hook(${opId}) 执行异常 (lastHostOp=${this.lastHostOp} status=${this.lastHostStatus} rlen=${this.lastHostReplyLen})，已仅禁用该钩子（其余功能继续运行）：${this.lastError}`);
         return null;
       } finally {
         if (typeof deallocFn === 'function') {
@@ -1652,7 +2037,7 @@ class WasmModManager {
               }
             }
             let effReq = reqBytes;
-            if (modId === 'equivalent' && op === 110 && reqBytes && reqBytes.byteLength >= 85) {
+            if (op === 110 && reqBytes && reqBytes.byteLength >= 85) {
               // Translate Horizon v1 single-node flat Text ([1u32, 0u32, 0u8, content, style, meta])
               // -> Sunrise v2 Text ([content, style, children=0u32, meta])
               const dv = new DataView(reqBytes.buffer, reqBytes.byteOffset, reqBytes.byteLength);
@@ -1994,7 +2379,19 @@ class WasmModManager {
           this._registerTraces.set(inst.id, rec); this._log(`[wasm-mods] ✓ 已录制 ${inst.id} register (${rec.replies.length} ops)`);
           try { this._onRegisterTrace?.(rec); } catch {}
         } else {
-          const v2Req = (id === 20 && (!reqBytes || reqBytes.byteLength === 0)) ? new Uint8Array(4) : reqBytes;
+          let v2Req = (id === 20 && (!reqBytes || reqBytes.byteLength === 0)) ? new Uint8Array(4) : reqBytes;
+          if (id === 74 && v2Req && v2Req.byteLength >= 6) {
+            // wasm_bridge.rs writes [modifiers:u32, repeat:u8, cancelled:u8]; wire_v2_guest_hooks reads [repeat:u8, modifiers:u32, cancelled:u8]
+            const swapped = v2Req.slice();
+            const n = swapped.byteLength;
+            const rep = swapped[n - 2];
+            swapped[n - 2] = swapped[n - 3];
+            swapped[n - 3] = swapped[n - 4];
+            swapped[n - 4] = swapped[n - 5];
+            swapped[n - 5] = swapped[n - 6];
+            swapped[n - 6] = rep;
+            v2Req = swapped;
+          }
           reply = inst.callHook(id, v2Req);
         }
         if (reply !== null) lastReply = reply;
@@ -2029,7 +2426,7 @@ class WasmModManager {
         this._registerTraces.set(inst.id, rec); this._log(`[wasm-mods] ✓ 已录制 ${inst.id} register (${rec.replies.length} ops)`);
         try { this._onRegisterTrace?.(rec); } catch {}
       } else {
-        reply = inst.callHook(targetOp, adaptedBytes);
+        reply = adaptHorizonV1Reply(targetOp, inst.callHook(targetOp, adaptedBytes));
       }
       if (reply !== null) lastReply = reply;
     }
