@@ -1,8 +1,8 @@
 {
   "schema": "sunrise-wire-v2-index/1",
-  "engine_commit": "0a6752862f058f49b87ad6affd6a01db505bc6ee",
+  "engine_commit": "25610851bef134291c12731c0fd8b68abc185beb",
   "abi_fingerprint": "0x87b8460c8db98475",
-  "generated_at": "2026-12-27T14:57:26.896495+00:00",
+  "generated_at": "2026-12-27T15:13:42.132645+00:00",
   "total": 62,
   "failed_count": 59,
   "mods": [
@@ -15,9 +15,9 @@
       "version": "1.0.3",
       "abi": "wire-v2",
       "asset": "advplus-1.0.3-wirev2.smod",
-      "size": 168242,
-      "wasm_size": 882269,
-      "sha256": "1a8f7840855ba1f2e3c3b638533c6ac738250147f30ad50d0aafcac786c49454",
+      "size": 168079,
+      "wasm_size": 881805,
+      "sha256": "ad015f1b55cabe6401d6e9b92510a19ff302bf06be3bbf370c85beeabbf2f527",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/advplus-1.0.3-wirev2.smod"
     },
     {
@@ -29,9 +29,9 @@
       "version": "15.4.19",
       "abi": "wire-v2",
       "asset": "ae2-15.4.19-wirev2.smod",
-      "size": 8215712,
-      "wasm_size": 5604463,
-      "sha256": "6b90b1da92d05e60d14abfc623b44a0e8a3b8dc4919c2e1a4de45d6d3bd75444",
+      "size": 8216177,
+      "wasm_size": 5604202,
+      "sha256": "239383547cd05aa11a0eaa7829270d5334ed776d1f4f31fed465c2575d2d1918",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/ae2-15.4.19-wirev2.smod"
     },
     {
@@ -43,9 +43,9 @@
       "version": "0.3.6",
       "abi": "wire-v2",
       "asset": "appleskin-0.3.6-wirev2.smod",
-      "size": 198790,
-      "wasm_size": 963241,
-      "sha256": "2ce2a46fbe005aa908b1ee542fcb47862434e08d967c4e92dde3de48ea7fe728",
+      "size": 198856,
+      "wasm_size": 962777,
+      "sha256": "8f7326047c4ed54e85d1ab702c433a10f86c9844ff948e059ac73bcfa93284f6",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/appleskin-0.3.6-wirev2.smod"
     },
     {
@@ -57,9 +57,9 @@
       "version": "0.5.5",
       "abi": "wire-v2",
       "asset": "armor-hud-0.5.5-wirev2.smod",
-      "size": 193914,
-      "wasm_size": 946848,
-      "sha256": "bbc26ee1119ff9cc85f9ab8c58bd15df77d4bd77cdc552bf6b2cc89b4abe8779",
+      "size": 194008,
+      "wasm_size": 946384,
+      "sha256": "502582aebc4e3b02700b5b29939ca8bed437f857bdc0164c26fdb04138b1cdf8",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/armor-hud-0.5.5-wirev2.smod"
     },
     {
@@ -71,9 +71,9 @@
       "version": "1.0.0",
       "abi": "wire-v2",
       "asset": "auto_elytra-1.0.0-wirev2.smod",
-      "size": 172658,
-      "wasm_size": 891890,
-      "sha256": "c5935ce9b5f9608b204a0a5d71e1174cbd9a6cf7943b35a413a6cb8ce46547c1",
+      "size": 172719,
+      "wasm_size": 891426,
+      "sha256": "c6291a481d7db098bee0b74a5cf21257d8a60770441d54a6b221fc58c7b9ea69",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/auto_elytra-1.0.0-wirev2.smod"
     },
     {
@@ -85,9 +85,9 @@
       "version": "2.6.18-alpha.1",
       "abi": "wire-v2",
       "asset": "backpack-2.6.18-alpha.1-wirev2.smod",
-      "size": 279520,
-      "wasm_size": 1247071,
-      "sha256": "f0098e6995736a9ff719ab5e4efe696b44001dca2c693ff9f6350996f4f327bd",
+      "size": 279689,
+      "wasm_size": 1246541,
+      "sha256": "aa4cd1ae5e497a14bd14dde0352ccd1f4b28722e84c73cb39afc732d5aad8160",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/backpack-2.6.18-alpha.1-wirev2.smod"
     },
     {
@@ -99,9 +99,9 @@
       "version": "0.5.3",
       "abi": "wire-v2",
       "asset": "badwithernocookie-0.5.3-wirev2.smod",
-      "size": 210978,
-      "wasm_size": 1001203,
-      "sha256": "0c1714397cc38524cd363524cecaa98bcb5b0aba3180c1e42de75cace9175aa9",
+      "size": 210239,
+      "wasm_size": 1000739,
+      "sha256": "b9a4ae152581de4e778a2d536c3c59b8607bbf219b6bce3f0d2bdcb8b46ade5e",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/badwithernocookie-0.5.3-wirev2.smod"
     },
     {
@@ -113,9 +113,9 @@
       "version": "0.5.6",
       "abi": "wire-v2",
       "asset": "better-days-0.5.6-wirev2.smod",
-      "size": 213410,
-      "wasm_size": 977393,
-      "sha256": "205a752515d4b0dfd2a9aa87f22f35797bb94be17a5196ffce65d7ab8bfc9c15",
+      "size": 212605,
+      "wasm_size": 976929,
+      "sha256": "629f65180fce021127283ee4a60430e078fac3dd92f5c021889221468da05ceb",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/better-days-0.5.6-wirev2.smod"
     },
     {
@@ -127,9 +127,9 @@
       "version": "0.5.5",
       "abi": "wire-v2",
       "asset": "better-ping-display-0.5.5-wirev2.smod",
-      "size": 201414,
-      "wasm_size": 971020,
-      "sha256": "2540650bcf8eda3d7efc8d1b864003d4e0a9fe686e1f133179b22216613ee741",
+      "size": 200726,
+      "wasm_size": 970556,
+      "sha256": "434451cda07f5f7a7b9324050d6ccbd2c5b57b7960ecfc65ce1a63ba64bfe852",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/better-ping-display-0.5.5-wirev2.smod"
     },
     {
@@ -141,9 +141,9 @@
       "version": "0.5.5",
       "abi": "wire-v2",
       "asset": "better-than-mending-0.5.5-wirev2.smod",
-      "size": 168985,
-      "wasm_size": 884415,
-      "sha256": "90c4a2fd28624cc554b6720cfe64c2f086574343b823493eac39ad20fe783af4",
+      "size": 168858,
+      "wasm_size": 883951,
+      "sha256": "1a383bd4c6e357674300e6c54d89d4e351a157531185d456829685605c76e934",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/better-than-mending-0.5.5-wirev2.smod"
     },
     {
@@ -155,9 +155,9 @@
       "version": "1.0.3",
       "abi": "wire-v2",
       "asset": "better_inventory-1.0.3-wirev2.smod",
-      "size": 172441,
-      "wasm_size": 892399,
-      "sha256": "58c336e409fca32b118db8a3936e420d176022fac4f739a329f4d5d6ab71552c",
+      "size": 172339,
+      "wasm_size": 891935,
+      "sha256": "f3f835f8189a633c935abcf248bf584f23088078154ca9e08825236a3a6cc610",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/better_inventory-1.0.3-wirev2.smod"
     },
     {
@@ -169,9 +169,9 @@
       "version": "3.3.8-alpha.1",
       "abi": "wire-v2",
       "asset": "bloodmagic-3.3.8-alpha.1-wirev2.smod",
-      "size": 537233,
-      "wasm_size": 2211225,
-      "sha256": "07b3bacd415c22bcdec2f8752831ac31617902b29267e6cf26b7dbadce458ce7",
+      "size": 537952,
+      "wasm_size": 2210696,
+      "sha256": "7500a212e45d125318ef666ac2022e21b97a28158c779677aa174642f4804cd9",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/bloodmagic-3.3.8-alpha.1-wirev2.smod"
     },
     {
@@ -183,9 +183,9 @@
       "version": "0.5.5",
       "abi": "wire-v2",
       "asset": "bridging-mod-0.5.5-wirev2.smod",
-      "size": 219931,
-      "wasm_size": 1000525,
-      "sha256": "9b8c77436753b0ff6e1441a8a34da41837e1270ff9393faa9ddbbab548f0c877",
+      "size": 219912,
+      "wasm_size": 1000061,
+      "sha256": "cdd3d578196d8d400e37b21516caee742526ee06979b882afb31a162d8022839",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/bridging-mod-0.5.5-wirev2.smod"
     },
     {
@@ -197,9 +197,9 @@
       "version": "1.0.3",
       "abi": "wire-v2",
       "asset": "chatty-1.0.3-wirev2.smod",
-      "size": 171993,
-      "wasm_size": 890945,
-      "sha256": "0d92c6969ba8646ebe4979bc2ce05f880e02cfea9f2faa3e3e781a9573813ea8",
+      "size": 171864,
+      "wasm_size": 890481,
+      "sha256": "a3e773587aeb4c9ac7a916f42f8cc7d2b0e5ad50aa8c5d189586b2e08b288850",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/chatty-1.0.3-wirev2.smod"
     },
     {
@@ -211,9 +211,9 @@
       "version": "0.1.6",
       "abi": "wire-v2",
       "asset": "chunksmith_bridge-0.1.6-wirev2.smod",
-      "size": 438746,
-      "wasm_size": 1436675,
-      "sha256": "5195631f2a43c5f4f92d52474eb5860c18d1facbf2e9e5bf36fa9af23fea23b1",
+      "size": 438571,
+      "wasm_size": 1436211,
+      "sha256": "319baf9fef7567ba376750027be24b3cf38947de811140386f878e143eba1c83",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/chunksmith_bridge-0.1.6-wirev2.smod"
     },
     {
@@ -225,9 +225,9 @@
       "version": "1.1.4",
       "abi": "wire-v2",
       "asset": "convenient-name-tags-1.1.4-wirev2.smod",
-      "size": 174795,
-      "wasm_size": 899515,
-      "sha256": "db345e0df0dbfc1c8c393134d9686cec0506e7d5e95dfa022e0bf196996af275",
+      "size": 174925,
+      "wasm_size": 899051,
+      "sha256": "9547b593906ff357feb555ed5b5ffaed160496f1aa87a2c07c9fdc6be47c267c",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/convenient-name-tags-1.1.4-wirev2.smod"
     },
     {
@@ -239,9 +239,9 @@
       "version": "6.0.11-0.2.11",
       "abi": "wire-v2",
       "asset": "create-6.0.11-0.2.11-wirev2.smod",
-      "size": 6370859,
-      "wasm_size": 14305514,
-      "sha256": "cbd3529bcdc6003a938bd13f368e8727c7e8f28af9709d7bf120a62d864bbfd5",
+      "size": 6370625,
+      "wasm_size": 14304985,
+      "sha256": "75e106688f591fab7825c9e1459037bce695f1614b8f8a484a57c944add6b1c0",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/create-6.0.11-0.2.11-wirev2.smod"
     },
     {
@@ -253,9 +253,9 @@
       "version": "0.5.6",
       "abi": "wire-v2",
       "asset": "crops-love-rain-0.5.6-wirev2.smod",
-      "size": 183569,
-      "wasm_size": 922081,
-      "sha256": "71349a50706615eb42be01d1c9a4bd57dcb22749eb5ba16a648f3bf754a4290d",
+      "size": 183407,
+      "wasm_size": 921609,
+      "sha256": "ad8d3a6fdd9c00afe20593a25ff0859396dffda582009d7de5c8380de7f9bf9c",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/crops-love-rain-0.5.6-wirev2.smod"
     },
     {
@@ -267,9 +267,9 @@
       "version": "0.5.5",
       "abi": "wire-v2",
       "asset": "cut-through-0.5.5-wirev2.smod",
-      "size": 175637,
-      "wasm_size": 899225,
-      "sha256": "9da2020416ca23bcc838a24b2e7c74507a13e0813854ba55e111bb02f3f861c0",
+      "size": 175479,
+      "wasm_size": 898761,
+      "sha256": "8c448c6fc796f4e84bae5626fbcc9f64a0ab88e8cdfb4156c747cadd98b94920",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/cut-through-0.5.5-wirev2.smod"
     },
     {
@@ -281,9 +281,9 @@
       "version": "0.6.0",
       "abi": "wire-v2",
       "asset": "daybreak-0.6.0-wirev2.smod",
-      "size": 357470,
-      "wasm_size": 1371302,
-      "sha256": "1c295b422223d2af2e918a9d40e8272c9717fdb0db4c13863b8d3c8ed4c12276",
+      "size": 356722,
+      "wasm_size": 1370838,
+      "sha256": "5e0919c55f1f6ee08d1481262440e3a6b68fe26065cab85c3ae3f41cf22af7df",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/daybreak-0.6.0-wirev2.smod"
     },
     {
@@ -295,9 +295,9 @@
       "version": "0.4.6",
       "abi": "wire-v2",
       "asset": "deepbore-quarry-0.4.6-wirev2.smod",
-      "size": 252488,
-      "wasm_size": 1106477,
-      "sha256": "356cea8de6e3ff703710a873006ddedca106fef2906788a3d7bed8edc5cce351",
+      "size": 252640,
+      "wasm_size": 1106005,
+      "sha256": "b34cd0891278c388bc268b04cd5e06857072d955936c82b09f7fc4318d1f6a25",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/deepbore-quarry-0.4.6-wirev2.smod"
     },
     {
@@ -309,9 +309,9 @@
       "version": "5.1.5",
       "abi": "wire-v2",
       "asset": "dis-enchanting-table-5.1.5-wirev2.smod",
-      "size": 192289,
-      "wasm_size": 944482,
-      "sha256": "49dd1c62a6b4ce4d9dd0df27be7d509aeb60bbcd85c5dc581c77e0b665f1c329",
+      "size": 192280,
+      "wasm_size": 944018,
+      "sha256": "61e30e69bb45e7064d9072989402d87f0ed5f7d9a7abd9d150dc1f9005b8eb7f",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/dis-enchanting-table-5.1.5-wirev2.smod"
     },
     {
@@ -323,9 +323,9 @@
       "version": "1.0.0",
       "abi": "wire-v2",
       "asset": "durability_ping-1.0.0-wirev2.smod",
-      "size": 199219,
-      "wasm_size": 945107,
-      "sha256": "bb0c42e81b981f8a3a86b61cffd0584ae9a458cff19ea6ac46b04ef834a5c03f",
+      "size": 199126,
+      "wasm_size": 944643,
+      "sha256": "032e847754d1f3acc76bccecdf56a95f654783a76d78da429a5cde8be1110c1b",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/durability_ping-1.0.0-wirev2.smod"
     },
     {
@@ -337,9 +337,9 @@
       "version": "0.5.5",
       "abi": "wire-v2",
       "asset": "enchantment-descriptions-0.5.5-wirev2.smod",
-      "size": 181414,
-      "wasm_size": 914913,
-      "sha256": "bdcaa3d462486fc33a7c93d3c3576ae9a62d516cbd8f5282d5520ee5ed8843b8",
+      "size": 181377,
+      "wasm_size": 914449,
+      "sha256": "7544a5465453b4bcf269e4b23e2025d455b447c10ca86b2d5dbcd3b765f479d0",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/enchantment-descriptions-0.5.5-wirev2.smod"
     },
     {
@@ -351,9 +351,9 @@
       "version": "1.4.9",
       "abi": "wire-v2",
       "asset": "factory-blocks-1.4.9-wirev2.smod",
-      "size": 171231,
-      "wasm_size": 889485,
-      "sha256": "1796e71db32669be4e393b7b9d86e222de4b6efab4b6e04521868f5b3d39f151",
+      "size": 171066,
+      "wasm_size": 889021,
+      "sha256": "4f41e9ecea3883e232745e1f797b0872da9def879b69527c26af218d72eca430",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/factory-blocks-1.4.9-wirev2.smod"
     },
     {
@@ -365,9 +365,9 @@
       "version": "0.5.5",
       "abi": "wire-v2",
       "asset": "falling-leaves-0.5.5-wirev2.smod",
-      "size": 235564,
-      "wasm_size": 1046115,
-      "sha256": "13a2aba2874a0b3156b910d16800271a17072380114caaf22b81c9402fd5091d",
+      "size": 235486,
+      "wasm_size": 1045651,
+      "sha256": "ab3e8f611c4968ed892a1906c011e3aad0de4fe4a9bf00c58d20c80315768129",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/falling-leaves-0.5.5-wirev2.smod"
     },
     {
@@ -379,9 +379,9 @@
       "version": "0.5.4",
       "abi": "wire-v2",
       "asset": "invisible-frames-0.5.4-wirev2.smod",
-      "size": 168385,
-      "wasm_size": 883218,
-      "sha256": "4ff33cfd34c768f3a1d720c74b6f3ee5d08554252a6b4f4f9edbae76a37e573a",
+      "size": 168240,
+      "wasm_size": 882754,
+      "sha256": "f1327e837bca1dabd4f95b9523c0696bfc1a1dac1994578b294bf75c47d81638",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/invisible-frames-0.5.4-wirev2.smod"
     },
     {
@@ -393,9 +393,9 @@
       "version": "0.1.1",
       "abi": "wire-v2",
       "asset": "ironchest-0.1.1-wirev2.smod",
-      "size": 224956,
-      "wasm_size": 1078459,
-      "sha256": "ea8a442fa09f929972d46172018ea5fb78ebf3425c9d99159853d321b89b867d",
+      "size": 225159,
+      "wasm_size": 1077937,
+      "sha256": "d9f877083b080315fb347d9bd7bce94fdc31297ec77f4149a90e968a5235b3e9",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/ironchest-0.1.1-wirev2.smod"
     },
     {
@@ -407,9 +407,9 @@
       "version": "7.0.0-alpha.2",
       "abi": "wire-v2",
       "asset": "ironchest-1s3kg5b7-7.0.0-alpha.2-wirev2.smod",
-      "size": 248927,
-      "wasm_size": 1071183,
-      "sha256": "78a31de55d634221cfc6157afe9d03e2652eba0779258024fcc81d38e6fa5d75",
+      "size": 249057,
+      "wasm_size": 1070719,
+      "sha256": "35c715e77d7485ccb13bc27ec64699289c176aaa5353e4d6782f6a7ce140d2a5",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/ironchest-1s3kg5b7-7.0.0-alpha.2-wirev2.smod"
     },
     {
@@ -421,9 +421,9 @@
       "version": "4.4.20",
       "abi": "wire-v2",
       "asset": "ironfurnaces-4.4.20-wirev2.smod",
-      "size": 644845,
-      "wasm_size": 1304339,
-      "sha256": "a67cfea3fe7ba717e571347779fddb22655465a26fbbe83e3f6fa568da7ecfc5",
+      "size": 644953,
+      "wasm_size": 1303818,
+      "sha256": "f509f7048c38c7db45ab725dda1a586967be5f309609d43c90a9b3c6f312675b",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/ironfurnaces-4.4.20-wirev2.smod"
     },
     {
@@ -435,9 +435,9 @@
       "version": "26.3.18",
       "abi": "wire-v2",
       "asset": "jade-26.3.18-wirev2.smod",
-      "size": 798685,
-      "wasm_size": 2754658,
-      "sha256": "9a9f28b0300293fac2ab52b83d26919b8b62ef90920b53cc8749942697eb49e4",
+      "size": 799146,
+      "wasm_size": 2754194,
+      "sha256": "42f3065aded28e5de09b29389d035e6aa2cb77812439c652854e4b15807b274c",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/jade-26.3.18-wirev2.smod"
     },
     {
@@ -449,9 +449,9 @@
       "version": "0.5.8",
       "abi": "wire-v2",
       "asset": "jei-0.5.8-wirev2.smod",
-      "size": 471324,
-      "wasm_size": 1746910,
-      "sha256": "3fca231928f0dad6c453eb0b27c67b25df1b1b3e7baf4c1dbdf92e97f1ecd315",
+      "size": 471179,
+      "wasm_size": 1746446,
+      "sha256": "f6b83b308dfb8118d0fced8070f9de3afa203a2ef70a816848a3f0937d34b949",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/jei-0.5.8-wirev2.smod"
     },
     {
@@ -463,9 +463,9 @@
       "version": "1.1.2",
       "abi": "wire-v2",
       "asset": "letmeafk-1.1.2-wirev2.smod",
-      "size": 226859,
-      "wasm_size": 1035354,
-      "sha256": "d9d3e75307cec34ff7c99e4e3033186802c62f5b7f13820926c6f34384db0a54",
+      "size": 226743,
+      "wasm_size": 1034882,
+      "sha256": "20988edd7ce4554e77eb3cfa13931479cabcfb07e0ae3f64d25472179d8cd2fb",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/letmeafk-1.1.2-wirev2.smod"
     },
     {
@@ -477,9 +477,9 @@
       "version": "1.1.2",
       "abi": "wire-v2",
       "asset": "locator_heads-1.1.2-wirev2.smod",
-      "size": 224876,
-      "wasm_size": 1010092,
-      "sha256": "9a56d1aedb88407d42e975a4ff971085d8aff8ae9e838cc99f8265d20188f75b",
+      "size": 224745,
+      "wasm_size": 1009628,
+      "sha256": "961d2bfce6844c434a9024769a0524a9a72b68ee34f235c4f670d646ce2e2666",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/locator_heads-1.1.2-wirev2.smod"
     },
     {
@@ -491,9 +491,9 @@
       "version": "0.3.7",
       "abi": "wire-v2",
       "asset": "macaws-doors-0.3.7-wirev2.smod",
-      "size": 174981,
-      "wasm_size": 899111,
-      "sha256": "9715ad54894d9adcebe0a8c45d4ee92a8eba1b3f2a55d003aae3691cd8d9fd49",
+      "size": 174777,
+      "wasm_size": 898647,
+      "sha256": "9e6d81f40813737468f1a4e8ef169c30cc1f550a9594623eb6af9378322ce431",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/macaws-doors-0.3.7-wirev2.smod"
     },
     {
@@ -505,9 +505,9 @@
       "version": "1.2.7",
       "abi": "wire-v2",
       "asset": "macaws-fences-and-walls-1.2.7-wirev2.smod",
-      "size": 178237,
-      "wasm_size": 905577,
-      "sha256": "232bad9805105163a4cff187625fa95bc753ac997fa2eb23b3fd90d918f09a28",
+      "size": 178089,
+      "wasm_size": 905113,
+      "sha256": "159ad9c1e70191d4373adbdc636900b1b76bdf5b6165f1b71a88a0df5d32c6f3",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/macaws-fences-and-walls-1.2.7-wirev2.smod"
     },
     {
@@ -519,9 +519,9 @@
       "version": "0.2.10",
       "abi": "wire-v2",
       "asset": "macaws-paths-and-pavings-0.2.10-wirev2.smod",
-      "size": 173992,
-      "wasm_size": 896701,
-      "sha256": "4de3ee2ea105e84fe2941a77615b5076d8d4865241a30f22443d32221a4fcef5",
+      "size": 173817,
+      "wasm_size": 896237,
+      "sha256": "055bd7b7f358dd4b140310ae486463c3e4d051526a4acc1242f41824183b7fa8",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/macaws-paths-and-pavings-0.2.10-wirev2.smod"
     },
     {
@@ -533,9 +533,9 @@
       "version": "0.5.5",
       "abi": "wire-v2",
       "asset": "minecraft-accelerated-0.5.5-wirev2.smod",
-      "size": 176553,
-      "wasm_size": 903293,
-      "sha256": "dbc4589cd64dc357ba104469997b318e8690d2d0d64c5bf13f2ce1312f7bd65e",
+      "size": 176567,
+      "wasm_size": 902829,
+      "sha256": "b781e851b074989c964464758a3cd4eeaa29614e5a360b5179592b0351241f74",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/minecraft-accelerated-0.5.5-wirev2.smod"
     },
     {
@@ -547,9 +547,9 @@
       "version": "0.4.2",
       "abi": "wire-v2",
       "asset": "modernmarkings-0.4.2-wirev2.smod",
-      "size": 171502,
-      "wasm_size": 894133,
-      "sha256": "2baee4652640d11cdb4bbcf364756376dcc8628d2d6daa2e0f2f7d736bb9cad9",
+      "size": 171352,
+      "wasm_size": 893669,
+      "sha256": "5de8b0b7eb90f650374385f2ebd7dcbb7096f675094e57ad3d5fece32830de0b",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/modernmarkings-0.4.2-wirev2.smod"
     },
     {
@@ -561,9 +561,9 @@
       "version": "0.5.2",
       "abi": "wire-v2",
       "asset": "morechathistory-0.5.2-wirev2.smod",
-      "size": 168276,
-      "wasm_size": 882309,
-      "sha256": "55d67d594fb6b2d8be63b0f49f2828f1fd2965928e99e875d947e9359f2e476e",
+      "size": 168116,
+      "wasm_size": 881845,
+      "sha256": "e3892eda5fbeb3ed35337836e6d21e85b7b13c5a6502b84d68963bf226cbd67f",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/morechathistory-0.5.2-wirev2.smod"
     },
     {
@@ -575,9 +575,9 @@
       "version": "0.1.9",
       "abi": "wire-v2",
       "asset": "motion_blur-0.1.9-wirev2.smod",
-      "size": 170505,
-      "wasm_size": 887823,
-      "sha256": "bfa631a2882a1b5a6432f8fd548fdc66f5534d6c7542a5cf6c8f1b2d2e185bf9",
+      "size": 170333,
+      "wasm_size": 887359,
+      "sha256": "5ef1957b66971be5c6f7fa3cf99867e96c6a31f880bdaf450153ff9b57aeb486",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/motion_blur-0.1.9-wirev2.smod"
     },
     {
@@ -589,9 +589,9 @@
       "version": "1.4.1",
       "abi": "wire-v2",
       "asset": "no_way-1.4.1-wirev2.smod",
-      "size": 197832,
-      "wasm_size": 957056,
-      "sha256": "abd0d2841e053d57328636b9664e5dcab6f60485288b438afa8ed9969d657b65",
+      "size": 197751,
+      "wasm_size": 956592,
+      "sha256": "41605797cd2ec22469c9ea5996cacdfd6970964cade14ed9436d80099def0d63",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/no_way-1.4.1-wirev2.smod"
     },
     {
@@ -603,9 +603,9 @@
       "version": "0.5.4",
       "abi": "wire-v2",
       "asset": "overflowing-bars-0.5.4-wirev2.smod",
-      "size": 180699,
-      "wasm_size": 917042,
-      "sha256": "ea665a826ba2d43475d1c125a6658183f31c814099c284eb1b06eab064fef4da",
+      "size": 180534,
+      "wasm_size": 916578,
+      "sha256": "87d22558a4f851163b5ea519a63cc3c6f83d954c1b8958cba29468b52e0749ab",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/overflowing-bars-0.5.4-wirev2.smod"
     },
     {
@@ -617,9 +617,9 @@
       "version": "0.13.2",
       "abi": "wire-v2",
       "asset": "owo-0.13.2-wirev2.smod",
-      "size": 262676,
-      "wasm_size": 1118366,
-      "sha256": "8c61d59e725e18c4c2261e7e93a81143c7b703662b4d875e5190c4db3fcbe3b4",
+      "size": 261757,
+      "wasm_size": 1117902,
+      "sha256": "211af987b950fde3debbd81c44c2c7a2023a004b4fa5d93c86dec3d0fd1c945b",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/owo-0.13.2-wirev2.smod"
     },
     {
@@ -631,9 +631,9 @@
       "version": "0.5.5",
       "abi": "wire-v2",
       "asset": "pick-up-notifier-0.5.5-wirev2.smod",
-      "size": 238183,
-      "wasm_size": 1053837,
-      "sha256": "93104bd7eeb43faa02e0994fbec64e65570db18e5f115259d6245cf4f52d45ac",
+      "size": 237360,
+      "wasm_size": 1053373,
+      "sha256": "791ca32ca71fbc46e4196685729e1c205bae0fa2175e58d5e9923d023c8883b6",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/pick-up-notifier-0.5.5-wirev2.smod"
     },
     {
@@ -645,9 +645,9 @@
       "version": "0.1.1",
       "abi": "wire-v2",
       "asset": "playeranimator-0.1.1-wirev2.smod",
-      "size": 222465,
-      "wasm_size": 1024625,
-      "sha256": "b4f8468304e64317a43c5877685e6406cb7d988aaf00301e86dd261ff8a3e7b3",
+      "size": 222374,
+      "wasm_size": 1024161,
+      "sha256": "d1601a440fc339ea80ade3ce5f1a7b786d028a73516c4fd0d1448b2313d318c4",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/playeranimator-0.1.1-wirev2.smod"
     },
     {
@@ -659,9 +659,9 @@
       "version": "0.5.5",
       "abi": "wire-v2",
       "asset": "preferred-gamerules-0.5.5-wirev2.smod",
-      "size": 171031,
-      "wasm_size": 889304,
-      "sha256": "84e3c7279fb3e19508bb08b250fdadd1209aacd3a99e0e6d5dd37423f3610ad2",
+      "size": 170850,
+      "wasm_size": 888840,
+      "sha256": "6e0ff19f1e9f96696a3805ecbb65d1c0f86b2630b1c1523571ab106572bd2159",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/preferred-gamerules-0.5.5-wirev2.smod"
     },
     {
@@ -673,9 +673,9 @@
       "version": "0.5.6",
       "abi": "wire-v2",
       "asset": "respect-my-trims-0.5.6-wirev2.smod",
-      "size": 168533,
-      "wasm_size": 883161,
-      "sha256": "1ae0a54a622f81f7af12c22151f7212b7838325eacf603a08253f75fae3654d7",
+      "size": 168386,
+      "wasm_size": 882697,
+      "sha256": "7e6aa53a84ee68f875f091881e96934eec19f03febb8784ee6781fa1f23eec96",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/respect-my-trims-0.5.6-wirev2.smod"
     },
     {
@@ -687,9 +687,9 @@
       "version": "0.5.6",
       "abi": "wire-v2",
       "asset": "right-click-harvest-0.5.6-wirev2.smod",
-      "size": 188731,
-      "wasm_size": 935934,
-      "sha256": "82755b3a3190483516f4a95e3c5419f3f7e67ae9c2e138fb4b42355b742a04ae",
+      "size": 188802,
+      "wasm_size": 935470,
+      "sha256": "87632126db826d1f88d83567d092028a18cc81c703a8f34f40cea4f906847d84",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/right-click-harvest-0.5.6-wirev2.smod"
     },
     {
@@ -701,9 +701,9 @@
       "version": "0.5.5",
       "abi": "wire-v2",
       "asset": "safe-spawn-0.5.5-wirev2.smod",
-      "size": 178514,
-      "wasm_size": 908468,
-      "sha256": "f32aa8bd38654adf15b35560807a96355b7694f6caf684d20cb4cd6faaac1183",
+      "size": 178382,
+      "wasm_size": 908004,
+      "sha256": "7b3dff3cd89486925d3197447beef8e0d9edd7b8f78e03ae7c74360a7b5994cc",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/safe-spawn-0.5.5-wirev2.smod"
     },
     {
@@ -715,9 +715,9 @@
       "version": "0.5.6",
       "abi": "wire-v2",
       "asset": "secure-crops-0.5.6-wirev2.smod",
-      "size": 168563,
-      "wasm_size": 883312,
-      "sha256": "ee4f5bc49e9342227016f923c7cf5bfda2d2b9e994d28cbdbcd3b9ef969f6f6e",
+      "size": 168421,
+      "wasm_size": 882848,
+      "sha256": "9109a4f71f0d7df88ee99ac768b75ad3c92065f96f74112a45a89799f1858897",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/secure-crops-0.5.6-wirev2.smod"
     },
     {
@@ -729,9 +729,9 @@
       "version": "0.5.4",
       "abi": "wire-v2",
       "asset": "show-me-what-you-got-0.5.4-wirev2.smod",
-      "size": 190131,
-      "wasm_size": 941043,
-      "sha256": "74c9da9e0e59b31c060e13fc6c0af3ff7cb78c9c9e78d5acdf004c202c9bdd42",
+      "size": 189231,
+      "wasm_size": 940579,
+      "sha256": "ff05b5e47e12e156a7742de8c29810c3874c90a2e8e6ed1e5c6145a7ae492d4e",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/show-me-what-you-got-0.5.4-wirev2.smod"
     },
     {
@@ -743,9 +743,9 @@
       "version": "0.1.4",
       "abi": "wire-v2",
       "asset": "shulker_tooltip-0.1.4-wirev2.smod",
-      "size": 172779,
-      "wasm_size": 893501,
-      "sha256": "398d8d28d4c306ad3c106ee80010c76533597fb7b87d7fa92cd9e2eb0a845314",
+      "size": 172790,
+      "wasm_size": 893037,
+      "sha256": "a3ee9a40a28923653e2dba057096a0e6316cd79334f81e416c4bc78300d25822",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/shulker_tooltip-0.1.4-wirev2.smod"
     },
     {
@@ -757,9 +757,9 @@
       "version": "0.6.4",
       "abi": "wire-v2",
       "asset": "sooty-chimneys-0.6.4-wirev2.smod",
-      "size": 220466,
-      "wasm_size": 1002790,
-      "sha256": "56556c03f2521b0efcd1354c139267288241370e2c082396a2037c88f638b9af",
+      "size": 220470,
+      "wasm_size": 1002327,
+      "sha256": "b48089f3caa023dd8ace4abd6d7cef309a61a96ae82f79c1000c3b21e45ebd8a",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/sooty-chimneys-0.6.4-wirev2.smod"
     },
     {
@@ -771,9 +771,9 @@
       "version": "1.0.3",
       "abi": "wire-v2",
       "asset": "statsplus-1.0.3-wirev2.smod",
-      "size": 168226,
-      "wasm_size": 882277,
-      "sha256": "981920318bcdbbc99b3e49c557047cda703efe9fc499e42b62a74c97314f4436",
+      "size": 168083,
+      "wasm_size": 881813,
+      "sha256": "8da9279741b8ec2d5ab308a46a81fb552e6d7ecbec552c42fad51ddfa37f0c3e",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/statsplus-1.0.3-wirev2.smod"
     },
     {
@@ -785,9 +785,9 @@
       "version": "0.1.2",
       "abi": "wire-v2",
       "asset": "sunny_ultimine-0.1.2-wirev2.smod",
-      "size": 271944,
-      "wasm_size": 1145873,
-      "sha256": "03b77fcf348efb70279685e257601876e9bc40fa2a3882a299eac8f55ddf5a95",
+      "size": 271803,
+      "wasm_size": 1145417,
+      "sha256": "77a5128e3cbd2083ac86d7b5f313bade92506f5950efcc456ddf0f88feced4e2",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/sunny_ultimine-0.1.2-wirev2.smod"
     },
     {
@@ -799,9 +799,9 @@
       "version": "0.1.0-alpha.2",
       "abi": "wire-v2",
       "asset": "sunnyevolution-0.1.0-alpha.2-wirev2.smod",
-      "size": 906331,
-      "wasm_size": 3162548,
-      "sha256": "2f2b8ec7e8b8e843b7370f5178a013d68a6670321970c0037a4fd9a29218cfea",
+      "size": 906657,
+      "wasm_size": 3162011,
+      "sha256": "257b1520eaa0ddb37c90ac3e35516f11143bc55628c27a615cea10d1e8c6866a",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/sunnyevolution-0.1.0-alpha.2-wirev2.smod"
     },
     {
@@ -813,9 +813,9 @@
       "version": "1.0.3",
       "abi": "wire-v2",
       "asset": "sunnyf3-1.0.3-wirev2.smod",
-      "size": 171257,
-      "wasm_size": 889030,
-      "sha256": "aee11f140ea6f681d0be389d12bb082b7003c1f6f2a0c6f552957a8f3d91f1ee",
+      "size": 171119,
+      "wasm_size": 888566,
+      "sha256": "9f2a36dcc895cb5745cfa65b3d0584404169d63249f843005e34f187a3c9dd59",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/sunnyf3-1.0.3-wirev2.smod"
     },
     {
@@ -827,9 +827,9 @@
       "version": "1.0.3",
       "abi": "wire-v2",
       "asset": "sunnymods-1.0.3-wirev2.smod",
-      "size": 169935,
-      "wasm_size": 886270,
-      "sha256": "fa018071e316e6fb43fbfebc92f6a309f1d7dbf233ec19672fd98896845acffa",
+      "size": 169810,
+      "wasm_size": 885806,
+      "sha256": "a9cb9b6d5d562209966aeec9ce3c354b488a868c0ff711c1c03317781d412418",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/sunnymods-1.0.3-wirev2.smod"
     },
     {
@@ -841,9 +841,9 @@
       "version": "0.1.5",
       "abi": "wire-v2",
       "asset": "sunrise_tweaks-0.1.5-wirev2.smod",
-      "size": 229018,
-      "wasm_size": 1018336,
-      "sha256": "250eff974dc1819efaa273be52ba8476240a178a4acfd63acbd7637d6a8b892e",
+      "size": 229056,
+      "wasm_size": 1017872,
+      "sha256": "f30203c3ca13df985c8164251e5839772c942ab1e58319d0022e66c72f038401",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/sunrise_tweaks-0.1.5-wirev2.smod"
     },
     {
@@ -855,9 +855,9 @@
       "version": "1.0.3",
       "abi": "wire-v2",
       "asset": "supercam-1.0.3-wirev2.smod",
-      "size": 194911,
-      "wasm_size": 951496,
-      "sha256": "5324cac382ad7bad79124dad33c594a7a4ead9270722c02affb249d870499a73",
+      "size": 194644,
+      "wasm_size": 951032,
+      "sha256": "3a8b44d488bae4a6d2578086f4568c53b903ead4adf2d756e5f555429d8eeec9",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/supercam-1.0.3-wirev2.smod"
     },
     {
@@ -869,9 +869,9 @@
       "version": "0.7.0",
       "abi": "wire-v2",
       "asset": "travelerstitles-0.7.0-wirev2.smod",
-      "size": 235479,
-      "wasm_size": 965218,
-      "sha256": "f2e95d6ffba6fa16e51e819094947682501ed6b1a630101f7feb6186f3fbcff5",
+      "size": 235421,
+      "wasm_size": 964754,
+      "sha256": "c2c12a1f4e9e87aade53d9fd1149bcc6f47140a196dcbbd6d098b4bb4588cb50",
       "download_url": "https://github.com/Gsjsjzhznsz/quartz-sunrise-26-3-web/releases/download/wire-v2-mods/travelerstitles-0.7.0-wirev2.smod"
     }
   ]
