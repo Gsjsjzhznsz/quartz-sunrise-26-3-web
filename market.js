@@ -23,6 +23,10 @@
     'https://cdn.jsdelivr.net/gh/Gsjsjzhznsz/sunrise-aot-mods@main/wasm-aot-index.json',
     'https://raw.githubusercontent.com/Gsjsjzhznsz/sunrise-aot-mods/main/wasm-aot-index.json',
   ];
+  const WIRE_V2_INDEX_URLS = [
+    new URL('./market/wire-v2-index.json', window.location.href).href,
+    'https://cdn.jsdelivr.net/gh/Gsjsjzhznsz/quartz-sunrise-26-3-web@gh-pages/market/wire-v2-index.json',
+  ];
   const HORIZON_REG_URLS = [
     'https://horizon-rust.github.io/horizon-mods/index.json',
     'https://cdn.jsdelivr.net/gh/horizon-rust/horizon-mods@main/index.json',
@@ -678,6 +682,87 @@
     });
   }
 
+  // ── 解析 Sunrise Wire ABI v2 全量原生 WASM (.smod) 索引（market/wire-v2-index.json）──
+  function parseWireV2Index(json) {
+    const arr = json && Array.isArray(json.mods) ? json.mods : [];
+    const out = [];
+    for (const m of arr) {
+      if (!m || !m.download_url) continue;
+      const modId = m.id || m.slug;
+      const slug = m.slug || modId;
+      const ver = m.version || 'latest';
+      const filename = m.asset || `${slug}-${ver}-wirev2.smod`;
+      const sizeKb = Number(m.size) > 0 ? `${(Number(m.size) / 1024).toFixed(0)} KB` : '';
+      out.push({
+        uid: `sunrise:${modId}`,
+        id: modId,
+        slug,
+        site: 'sunrise',
+        source: 'sunrise',
+        sourceLabel: 'Wire v2 全量原生',
+        format: '.smod Wire v2',
+        installable: true,
+        isAot: false,
+        isWasmAot: true,
+        isWireV2: true,
+        rawKind: 'wasm',
+        title: m.name || slug,
+        description: m.description || `Sunrise Wire ABI v2 全量原生模组（1,033 宿主接口 · ${sizeKb}）`,
+        author: 'quartz-sunrise-26-3-web',
+        icon: '',
+        downloads: 0,
+        categories: ['Wire v2 原生', 'WASM'],
+        versions: [{
+          version: `${ver} (Wire v2)`,
+          filename,
+          urls: [m.download_url],
+          size: Number(m.size) || 0,
+          sha256: m.sha256 || '',
+          date: json.generated_at || '',
+          gameVersions: ['26.3'],
+        }],
+        kind: 'mod',
+      });
+    }
+    return out;
+  }
+
+  function overlayWireV2Items(baseItems, wireItems) {
+    if (!wireItems.length) return baseItems;
+    const byKey = new Map();
+    const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const list = baseItems.map((it) => ({ ...it, versions: [...(it.versions || [])] }));
+    for (const it of list) {
+      if (it.id) byKey.set(norm(it.id), it);
+      if (it.slug) byKey.set(norm(it.slug), it);
+    }
+    for (const w of wireItems) {
+      const hit = byKey.get(norm(w.id)) || byKey.get(norm(w.slug));
+      if (hit) {
+        const wVer = w.versions[0];
+        const exists = hit.versions.some((v) => v.urls && v.urls.includes(wVer.urls[0]));
+        if (!exists) hit.versions.unshift(wVer);
+        hit.installable = true;
+        hit.isWasmAot = true;
+        hit.isWireV2 = true;
+        hit.rawKind = 'wasm';
+        hit.format = '.smod Wire v2';
+        hit.sourceLabel = 'Wire v2 全量原生';
+        hit.categories = Array.from(new Set(['Wire v2 原生', ...(hit.categories || [])]));
+      } else {
+        list.push(w);
+        byKey.set(norm(w.id), w);
+      }
+    }
+    return list.sort((a, b) => {
+      if (!!a.isWireV2 !== !!b.isWireV2) return a.isWireV2 ? -1 : 1;
+      if (!!a.isWasmAot !== !!b.isWasmAot) return a.isWasmAot ? -1 : 1;
+      if (!!a.isAot !== !!b.isAot) return a.isAot ? -1 : 1;
+      if (!!a.installable !== !!b.installable) return a.installable ? -1 : 1;
+      return (b.downloads || 0) - (a.downloads || 0);
+    });
+  }
+
   // ── 解析 sunrise-aot-mods 最新预编译 WASM (.hmod) 索引（wasm-aot-index.json）──
   function parseWasmAotIndex(json) {
     const modsObj = json && json.mods && typeof json.mods === 'object' ? json.mods : null;
@@ -750,6 +835,7 @@
       }
     }
     return list.sort((a, b) => {
+      if (!!a.isWireV2 !== !!b.isWireV2) return a.isWireV2 ? -1 : 1;
       if (!!a.isWasmAot !== !!b.isWasmAot) return a.isWasmAot ? -1 : 1;
       if (!!a.isAot !== !!b.isAot) return a.isAot ? -1 : 1;
       if (!!a.installable !== !!b.installable) return a.installable ? -1 : 1;
@@ -902,7 +988,12 @@
     }
     setStatus('正在同步 Sunrise / Horizon / WASM AOT / NCLR 模组源…');
     let wasmAotItems = [];
+    let wireV2Items = [];
     await Promise.all([
+      (async () => {
+        const w2 = await fetchJsonTry(WIRE_V2_INDEX_URLS, 10000);
+        if (w2 && w2.json) wireV2Items = parseWireV2Index(w2.json);
+      })(),
       (async () => {
         const wr = await fetchJsonTry(WASM_AOT_INDEX_URLS, 14000);
         if (wr && wr.json) wasmAotItems = parseWasmAotIndex(wr.json);
@@ -943,8 +1034,12 @@
         cache.horizon.loaded = true;
       }
     }
+    if (wireV2Items.length) {
+      cache.sunrise.items = overlayWireV2Items(cache.sunrise.items, wireV2Items);
+      cache.sunrise.loaded = true;
+    }
     const total = cache.sunrise.items.length + cache.horizon.items.length + cache.nclr.items.length;
-    setStatus(`已聚合 ${total} 个模组（含 ${wasmAotItems.length} 个预编 WASM AOT · Sunrise ${cache.sunrise.items.length} · Horizon ${cache.horizon.items.length} · NCLR ${cache.nclr.items.length}）`);
+    setStatus(`已聚合 ${total} 个模组（含 ${wireV2Items.length} 个 Wire v2 全量原生 · ${wasmAotItems.length} 个 WASM AOT · Sunrise ${cache.sunrise.items.length} · Horizon ${cache.horizon.items.length} · NCLR ${cache.nclr.items.length}）`);
     renderBody();
   }
 
@@ -1121,9 +1216,13 @@
     if (activeTab === 'shaderpacks') return cache.shaderpacks.items;
 
     let all = [];
-    if (modPlatform === 'all' || modPlatform === 'sunrise') all = all.concat(cache.sunrise.items);
-    if (modPlatform === 'all' || modPlatform === 'horizon') all = all.concat(cache.horizon.items);
-    if (modPlatform === 'all' || modPlatform === 'nclr') all = all.concat(cache.nclr.items);
+    if (modPlatform === 'wirev2') {
+      all = cache.sunrise.items.filter((x) => x.isWireV2);
+    } else {
+      if (modPlatform === 'all' || modPlatform === 'sunrise') all = all.concat(cache.sunrise.items);
+      if (modPlatform === 'all' || modPlatform === 'horizon') all = all.concat(cache.horizon.items);
+      if (modPlatform === 'all' || modPlatform === 'nclr') all = all.concat(cache.nclr.items);
+    }
 
     const q = searchQuery.trim().toLowerCase();
     if (q) {
@@ -1354,6 +1453,7 @@
           <input class="mk-search" id="mk-search" type="search" placeholder="${esc(T('mk.search_ph'))}" value="${esc(searchQuery)}">
           <div class="qz-preset-row" id="mk-plat-wrap">
             <button class="qz-chip${modPlatform === 'all' ? ' active' : ''}" data-mk-plat="all" type="button">${esc(T('mk.plat_all'))}</button>
+            <button class="qz-chip${modPlatform === 'wirev2' ? ' active' : ''}" data-mk-plat="wirev2" type="button">Wire v2 原生</button>
             <button class="qz-chip${modPlatform === 'sunrise' ? ' active' : ''}" data-mk-plat="sunrise" type="button">Sunrise .smod</button>
             <button class="qz-chip${modPlatform === 'horizon' ? ' active' : ''}" data-mk-plat="horizon" type="button">Horizon .hmod</button>
             <button class="qz-chip${modPlatform === 'nclr' ? ' active' : ''}" data-mk-plat="nclr" type="button">NCLR WASM</button>
