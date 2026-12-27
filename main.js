@@ -1303,8 +1303,15 @@ async function seedStoredFiles(g, savedModsBytes = null, dedupState = null) {
     const autoEnableIds = dedupState ? dedupState.autoEnableIds : new Set();
     let seeded = 0, safeSkipped = 0, dupSkipped = 0;
     let modsListSeeded = false;
-    // 先处理模组包，最后处理 MODS_LIST，以便 autoEnableIds 能合并进 sunrise-mods.txt
-    const orderedKeys = [...keys].sort((a, b) => (String(a) === MODS_LIST ? 1 : String(b) === MODS_LIST ? -1 : 0));
+    // 先处理 Wire v2 模组包，再处理普通模组包，最后处理 MODS_LIST，以便 autoEnableIds 能合并进 sunrise-mods.txt
+    const orderedKeys = [...keys].sort((a, b) => {
+      const sa = String(a), sb = String(b);
+      if (sa === MODS_LIST) return 1;
+      if (sb === MODS_LIST) return -1;
+      const wa = /wirev2\.smod$/i.test(sa) ? 0 : 1;
+      const wb = /wirev2\.smod$/i.test(sb) ? 0 : 1;
+      return wa - wb;
+    });
     for (const k of orderedKeys) {
       const ks = String(k);
       if (SR_SAFE_MODE && (ks.includes('/sunrise-mods/') || ks.includes('/shaderpacks/') || ks === MODS_LIST || /\.(?:hmod|smod)$/i.test(ks))) {
@@ -1328,6 +1335,12 @@ async function seedStoredFiles(g, savedModsBytes = null, dedupState = null) {
           continue;
         }
         if (modId) seenIds.add(modId);
+        const sanitized = await sanitizeModArchiveForEngine(bytes);
+        if (sanitized) {
+          bytes = sanitized;
+          try { await srFilesInstall(ks, sanitized); } catch {}
+          logLine(`[壳] 已自动清理外置模组 "${modId || ks.split('/').pop()}" 的 [native] 清单段以启用 Wire v2 桥接`);
+        }
       }
       if (ks === MODS_LIST) {
         modsListSeeded = true;
@@ -1505,7 +1518,11 @@ async function loadDynamicWasmMods() {
         }
       }
     }
-    const names = await srFilesList(MODS_DIR).catch(() => []);
+    const names = (await srFilesList(MODS_DIR).catch(() => [])).sort((a, b) => {
+      const wa = /wirev2\.smod$/i.test(String(a)) ? 0 : 1;
+      const wb = /wirev2\.smod$/i.test(String(b)) ? 0 : 1;
+      return wa - wb;
+    });
     const archives = [];
     const seenIds = new Set();
     for (const name of names) {
@@ -1661,6 +1678,68 @@ async function retagHmodToSmod(bytes) {
     else rebuilt.push(e);
   }
   return buildZip(rebuilt);
+}
+function stripNativeFromManifestToml(tomlText) {
+  const lines = String(tomlText || '').split(/\r?\n/);
+  const out = [];
+  let skippingSection = false;
+  let changed = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const sec = /^\[\[?\s*([^\]\s]+)\s*\]\]?$/.exec(trimmed);
+    if (sec) {
+      const name = sec[1].toLowerCase();
+      if (
+        name === 'native' || name.startsWith('native.') ||
+        name === 'runtime' || name.startsWith('runtime.') ||
+        name === 'internals' || name.startsWith('internals.')
+      ) {
+        skippingSection = true;
+        changed = true;
+        continue;
+      }
+      skippingSection = false;
+      out.push(line);
+      continue;
+    }
+    if (skippingSection) {
+      changed = true;
+      continue;
+    }
+    if (/^(?:builtin|internals)\s*=/.test(trimmed)) {
+      changed = true;
+      continue;
+    }
+    out.push(line);
+  }
+  return changed ? out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n' : null;
+}
+async function sanitizeModArchiveForEngine(bytes) {
+  try {
+    const entries = await readZipEntries(bytes);
+    if (!entries || !entries.length) return null;
+    let needsRewrite = false;
+    const dec2 = new TextDecoder();
+    const enc2 = new TextEncoder();
+    const rebuilt = [];
+    for (const e of entries) {
+      if (e.name === 'sunrise-mod.toml' || e.name === 'horizon-mod.toml') {
+        const raw = dec2.decode(e.data);
+        const cleaned = stripNativeFromManifestToml(raw);
+        if (e.name === 'horizon-mod.toml' || cleaned !== null) needsRewrite = true;
+        rebuilt.push({
+          name: 'sunrise-mod.toml',
+          data: cleaned !== null ? enc2.encode(cleaned) : e.data,
+        });
+      } else {
+        rebuilt.push(e);
+      }
+    }
+    if (!needsRewrite) return null;
+    return await buildZip(rebuilt);
+  } catch {
+    return null;
+  }
 }
 function readTomlId(tomlText) {
   const m = /^[ \t]*id[ \t]*=[ \t]*["']([^"']+)["']/m.exec(tomlText);
@@ -2125,6 +2204,7 @@ async function boot() {
       }
     }
     const g = glue.adoptInstance(instance, module);
+    wasmModManager.setLogger((m) => logLine(m));
     wasmModManager.attachEngine(g, memory);
     setSrContext({ memory, spawn: (tid) => spawnFn(tid) });
     spawnCtrl = new SharedArrayBuffer(4096); // 供 worker 内嵌套 spawn 的 RPC 应答
@@ -2247,18 +2327,9 @@ async function boot() {
           if (BOOT_CHANGED && f.path && f.path.endsWith('/sunrise-data.bin')) { skipped++; continue; }
           if (SR_SAFE_MODE && f.path && (f.path.includes('/sunrise-mods/') || f.path.includes('/shaderpacks/') || f.path.includes('/.sunrise-cache/mod-content/') || f.path === MODS_LIST)) { skipped++; continue; }
           if (f.path && f.path.includes('/sunrise-mods/') && /\.(?:hmod|smod)$/i.test(f.path)) {
-            const modId = await detectArchiveModId(f.data, f.path);
-            if (modId && BUILTIN_MOD_IDS.has(modId)) {
-              modDedupState.autoEnableIds.add(modId);
-              logLine(`[壳] 存档内旧外置模组 "${modId}" 与内置 AOT 模组重名，已自动跳过并启用内置版`);
-              skipped++;
-              continue;
-            }
-            if (modId && modDedupState.seenIds.has(modId)) {
-              skipped++;
-              continue;
-            }
-            if (modId) modDedupState.seenIds.add(modId);
+            // 外置模组包由 IndexedDB (filesDb) 权威管理；跳过旧 VFS 存档快照中的陈旧副本，避免覆盖或阻止新版 Wire v2 模组
+            skipped++;
+            continue;
           }
           const p = seedStr(g, f.path);
           const d = writeScratch(g, f.data);
