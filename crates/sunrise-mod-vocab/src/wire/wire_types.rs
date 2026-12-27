@@ -12,7 +12,15 @@ impl Wire for EntityTypeKey {
         out.put(&u32::from(self));
     }
     fn take(input: &mut Reader<'_>) -> Result<Self, WireError> {
-        Self::try_from(input.take::<u32>()?).map_err(|_| WireError::Invalid("EntityTypeKey"))
+        let slot = input.take::<u32>()?;
+        #[cfg(feature = "wasm-guest")]
+        {
+            Ok(Self(slot))
+        }
+        #[cfg(not(feature = "wasm-guest"))]
+        {
+            Self::try_from(slot).map_err(|_| WireError::Invalid("EntityTypeKey"))
+        }
     }
 }
 
@@ -96,8 +104,15 @@ layout_fields!("slot" => $width);
     const MIN: usize = <$width as Wire>::MIN;
             fn put(&self, out: &mut Writer) { out.put(&self.0); }
             fn take(input: &mut Reader<'_>) -> Result<Self, WireError> {
-                let slot=input.take::<$width>()?;
-                Self::from_slot(slot).map_err(WireError::Invalid)
+                let slot = input.take::<$width>()?;
+                #[cfg(feature = "wasm-guest")]
+                {
+                    Ok(Self(slot))
+                }
+                #[cfg(not(feature = "wasm-guest"))]
+                {
+                    Self::from_slot(slot).map_err(WireError::Invalid)
+                }
             }
         }
     )+};
@@ -112,7 +127,14 @@ impl<K: 'static> Wire for TagKey<K> {
     }
     fn take(input: &mut Reader<'_>) -> Result<Self, WireError> {
         let slot = input.take::<u32>()?;
-        Self::from_slot(slot).map_err(WireError::Invalid)
+        #[cfg(feature = "wasm-guest")]
+        {
+            Ok(Self::slot_unchecked(slot))
+        }
+        #[cfg(not(feature = "wasm-guest"))]
+        {
+            Self::from_slot(slot).map_err(WireError::Invalid)
+        }
     }
 }
 // The registry-entry key families: narrowing and host slot resolution share one

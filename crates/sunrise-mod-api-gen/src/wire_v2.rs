@@ -1018,13 +1018,13 @@ fn registrar_noop_return(ret: &ReturnType) -> String {
             return "Err(String::from(\"unsupported in wasm\"))".to_owned();
         }
         if ts.contains("EntityTypeKey") {
-            return "Ok(crate::EntityTypeKey::try_from(0u32).unwrap())".to_owned();
+            return "Ok(crate::EntityTypeKey(0))".to_owned();
         }
         if ts.contains("BoolGameRuleKey") {
-            return "Ok(crate::BoolGameRuleKey::from_slot(0).unwrap())".to_owned();
+            return "Ok(crate::BoolGameRuleKey(0))".to_owned();
         }
         if ts.contains("IntGameRuleKey") {
-            return "Ok(crate::IntGameRuleKey::from_slot(0).unwrap())".to_owned();
+            return "Ok(crate::IntGameRuleKey(0))".to_owned();
         }
         if ts.contains("RecipeBookTypeKey") {
             return "Err(String::from(\"unsupported in wasm\"))".to_owned();
@@ -1035,31 +1035,31 @@ fn registrar_noop_return(ret: &ReturnType) -> String {
         return "Ok(Default::default())".to_owned();
     }
     if ts.contains("BlockEntityTypeKey") {
-        return "crate::BlockEntityTypeKey::from_slot(0).unwrap()".to_owned();
+        return "crate::BlockEntityTypeKey(0)".to_owned();
     }
     if ts.contains("BlockKey") {
-        return "crate::BlockKey::from_slot(0).unwrap()".to_owned();
+        return "crate::BlockKey(0)".to_owned();
     }
     if ts.contains("ItemKey") {
-        return "crate::ItemKey::from_slot(0).unwrap()".to_owned();
+        return "crate::ItemKey(0)".to_owned();
     }
     if ts.contains("FluidKey") {
-        return "crate::FluidKey::from_slot(0).unwrap()".to_owned();
+        return "crate::FluidKey(0)".to_owned();
     }
     if ts.contains("EffectKey") {
-        return "crate::EffectKey::from_slot(0).unwrap()".to_owned();
+        return "crate::EffectKey(0)".to_owned();
     }
     if ts.contains("ParticleKey") {
-        return "crate::ParticleKey::from_slot(0).unwrap()".to_owned();
+        return "crate::ParticleKey(0)".to_owned();
     }
     if ts.contains("EntityTypeKey") {
-        return "crate::EntityTypeKey::try_from(0u32).unwrap()".to_owned();
+        return "crate::EntityTypeKey(0)".to_owned();
     }
     if ts.contains("DamageTypeKey") {
         return "crate::DamageTypeKey(0)".to_owned();
     }
     if ts.contains("TagKey") {
-        return "crate::TagKey::from_slot(0).unwrap()".to_owned();
+        return "crate::TagKey::slot_unchecked(0)".to_owned();
     }
     if ts.contains("CustomArmPose") {
         return "crate::CustomArmPose { slot: 0, both: false, offhand: false }".to_owned();
