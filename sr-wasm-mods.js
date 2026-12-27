@@ -1252,14 +1252,6 @@ function buildWireV2Imports(modModule, meta, hostBridge, state) {
           const res = hostBridge?.handleWireV2Host
             ? hostBridge.handleWireV2Host(meta.id, op >>> 0, req)
             : { status: -2, bytes: null };
-          if (state.modRef && meta.id === 'ae2' && state.modRef._activeHook === 360 && state.modRef._onLog) {
-            const rq = Array.from(req.slice(0, 8)).map(b => b.toString(16).padStart(2, '0')).join('');
-            const rp = res && res.bytes ? Array.from(res.bytes.slice(0, 8)).map(b => b.toString(16).padStart(2, '0')).join('') : '';
-            state.modRef._ae2Count = (state.modRef._ae2Count || 0) + 1;
-            if (state.modRef._ae2Count <= 5 || state.modRef._ae2Count >= 44 || (op >>> 0) !== 73) {
-              state.modRef._onLog(`[ae2-360 #${state.modRef._ae2Count}] op=${op >>> 0} req=${rq} status=${res ? res.status : -99} rep=${rp}`);
-            }
-          }
           if (state.modRef) {
             state.modRef.lastHostOp = op >>> 0;
             state.modRef.lastHostStatus = res ? res.status : -99;

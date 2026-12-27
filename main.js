@@ -11,7 +11,7 @@
 Error.stackTraceLimit = 100;
 
 import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close, sr_http_request, sr_http_read_more } from './sr-host.js?v=eeea723199fa4a16';
-import { wasmModManager } from './sr-wasm-mods.js?v=64d9fd4052915109';
+import { wasmModManager } from './sr-wasm-mods.js?v=2ff14bc691527411';
 import { createNetSab } from './sr-net-ipc.js?v=13976601f75b26f8';
 import { CrashGuardian } from './crash-guardian.js?v=e585ed49876974c1';
 import * as glue from './out/sunrise_client.js?v=597e255a23ea1096';
@@ -1917,15 +1917,15 @@ async function boot() {
     // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
-    const WASM_GZ_HASH = '96e56cb2302f54c1';
-    const WASM_CDN_TAG = 'wasm-96e56cb2302f54c1-p6';
+    const WASM_GZ_HASH = '13f93ae914aa9147';
+    const WASM_CDN_TAG = 'wasm-13f93ae914aa9147-p6';
     const WASM_PARTS = [
-      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: 'f8f2af58c3867831', size: 4045401 },
-      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: 'e05893e6568443e8', size: 4045401 },
-      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: 'c209c494c2cc2bf1', size: 4045401 },
-      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '60baba5b359fbdc7', size: 4045401 },
-      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '0b47ce4877d4949e', size: 4045401 },
-      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '816246ddde119b8b', size: 4045398 }
+      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '826ecdd1147beb80', size: 4047098 },
+      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '9fb81671b2f3cf9b', size: 4047098 },
+      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '799aeb3b5bd300b4', size: 4047098 },
+      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '5587b2b57a254e5a', size: 4047098 },
+      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '0039cea9612dfc53', size: 4047098 },
+      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: 'e705adf805a1afd3', size: 4047094 }
     ];
     // 6×4MB 真·多线程并发分片下载器：
     // 1) 并行 HEAD 测速选出最快的 6 个 CDN 节点，将分片轮询分配到 Top-3 不同 CDN 域名并发拉取；
