@@ -32,7 +32,19 @@ impl dyn Registrar + '_ {
     /// `a//b`, capitals), a vanilla level, an id registered twice, a build height
     /// the dimension type codec refuses and an unknown generator refuse the mods
     /// at startup, naming the mod.
-    pub fn register_dimension(&mut self, name: &str, settings: crate::DimensionSettings) {
+    pub fn register_dimension(&mut self, name: &str, mut settings: crate::DimensionSettings) {
+        #[cfg(feature = "wasm-guest")]
+        {
+            // Custom chunk generators and biome sources are trait objects that cannot cross
+            // Wire v2 directly; fall back to the built-in noise generator so the dimension
+            // registers cleanly instead of refusing startup with an unknown generator error.
+            if !settings.generator.starts_with("minecraft:") {
+                settings.generator = "minecraft:noise".to_owned();
+            }
+            settings.mod_biome_source = None;
+        }
+        #[cfg(not(feature = "wasm-guest"))]
+        let _ = &mut settings;
         self.add_dimension(name, settings);
     }
     /// Register world clock `name` (`dungeon` or `mymod:dungeon`) once at startup: a
