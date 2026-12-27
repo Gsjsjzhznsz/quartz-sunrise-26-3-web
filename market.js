@@ -699,8 +699,8 @@
         slug,
         site: 'sunrise',
         source: 'sunrise',
-        sourceLabel: 'Wire v2 全量原生',
-        format: '.smod Wire v2',
+        sourceLabel: '官方 .smod（网页完整兼容）',
+        format: '.smod',
         installable: true,
         isAot: false,
         isWasmAot: true,
@@ -711,9 +711,9 @@
         author: 'quartz-sunrise-26-3-web',
         icon: '',
         downloads: 0,
-        categories: ['Wire v2 原生', 'WASM'],
+        categories: ['官方 .smod', '完整兼容'],
         versions: [{
-          version: `${ver} (Wire v2)`,
+          version: `${ver}`,
           filename,
           urls: [m.download_url],
           size: Number(m.size) || 0,
@@ -746,9 +746,9 @@
         hit.isWasmAot = true;
         hit.isWireV2 = true;
         hit.rawKind = 'wasm';
-        hit.format = '.smod Wire v2';
-        hit.sourceLabel = 'Wire v2 全量原生';
-        hit.categories = Array.from(new Set(['Wire v2 原生', ...(hit.categories || [])]));
+        hit.format = '.smod';
+        hit.sourceLabel = '官方 .smod（网页完整兼容）';
+        hit.categories = Array.from(new Set(['完整兼容', ...(hit.categories || [])]));
       } else {
         list.push(w);
         byKey.set(norm(w.id), w);
@@ -1039,7 +1039,7 @@
       cache.sunrise.loaded = true;
     }
     const total = cache.sunrise.items.length + cache.horizon.items.length + cache.nclr.items.length;
-    setStatus(`已聚合 ${total} 个模组（含 ${wireV2Items.length} 个 Wire v2 全量原生 · ${wasmAotItems.length} 个 WASM AOT · Sunrise ${cache.sunrise.items.length} · Horizon ${cache.horizon.items.length} · NCLR ${cache.nclr.items.length}）`);
+    setStatus(`已聚合 ${total} 个模组（含 ${wireV2Items.length} 个网页完整兼容 .smod · ${wasmAotItems.length} 个 WASM AOT · Sunrise ${cache.sunrise.items.length} · Horizon ${cache.horizon.items.length} · NCLR ${cache.nclr.items.length}）`);
     renderBody();
   }
 
@@ -1453,7 +1453,7 @@
           <input class="mk-search" id="mk-search" type="search" placeholder="${esc(T('mk.search_ph'))}" value="${esc(searchQuery)}">
           <div class="qz-preset-row" id="mk-plat-wrap">
             <button class="qz-chip${modPlatform === 'all' ? ' active' : ''}" data-mk-plat="all" type="button">${esc(T('mk.plat_all'))}</button>
-            <button class="qz-chip${modPlatform === 'wirev2' ? ' active' : ''}" data-mk-plat="wirev2" type="button">Wire v2 原生</button>
+            <button class="qz-chip${modPlatform === 'wirev2' ? ' active' : ''}" data-mk-plat="wirev2" type="button">网页完整兼容</button>
             <button class="qz-chip${modPlatform === 'sunrise' ? ' active' : ''}" data-mk-plat="sunrise" type="button">Sunrise .smod</button>
             <button class="qz-chip${modPlatform === 'horizon' ? ' active' : ''}" data-mk-plat="horizon" type="button">Horizon .hmod</button>
             <button class="qz-chip${modPlatform === 'nclr' ? ' active' : ''}" data-mk-plat="nclr" type="button">NCLR WASM</button>
