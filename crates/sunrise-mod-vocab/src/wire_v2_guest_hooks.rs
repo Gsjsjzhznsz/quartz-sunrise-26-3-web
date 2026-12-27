@@ -139,7 +139,7 @@ fn hook_id_to_canonical(id: HookId) -> Option<i32> {
 
 /// Return the canonical hook IDs subscribed by `hooks`.
 pub fn subscribed_canonical_ids(hooks: &dyn crate::Hooks) -> Vec<i32> {
-    let mut ids: Vec<i32> = Vec::new();
+    let mut ids: Vec<i32> = vec![canonical::REGISTER];
     for opt in hooks.subscribed() {
         if let Some(hid) = *opt {
             if let Some(cid) = hook_id_to_canonical(hid) {
@@ -713,7 +713,31 @@ pub fn dispatch_hook_v2<T: WireV2Transport + Copy>(
                 ev.degrees.put(&mut w);
             }
         }
-        canonical::REGISTER => {}
+        canonical::REGISTER => {
+            let mut ctx = crate::RegistrationContext::new();
+            let _ = r.take::<u8>(); // data: None
+            if let Ok(1u8) = r.take::<u8>() {
+                if let (Ok(dist_tag), Ok(game_ver), Ok(sunrise_ver), Ok(tests)) = (
+                    r.take::<u32>(),
+                    r.take::<String>(),
+                    r.take::<String>(),
+                    r.take::<bool>(),
+                ) {
+                    let dist = if dist_tag == 0 {
+                        crate::Dist::Client
+                    } else {
+                        crate::Dist::DedicatedServer
+                    };
+                    ctx.runtime = Some(crate::RuntimeEnvironment::new(
+                        dist,
+                        game_ver,
+                        sunrise_ver,
+                        tests,
+                    ));
+                }
+            }
+            hooks.register(&mut host, &ctx);
+        }
         _ => {}
     }
 

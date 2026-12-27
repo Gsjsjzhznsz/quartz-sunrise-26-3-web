@@ -262,6 +262,14 @@ impl<'a> Plan<'a> {
                 if decl.shapes_from_block_entity
                     && !block_entity_factories.contains_key(decl.id.as_str())
                 {
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        log::warn!(
+                            "{}: shapes_from_block_entity has no native block entity factory yet; falling back to default block shape",
+                            decl.id
+                        );
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
                     return Err(format!(
                         "{}: shapes_from_block_entity needs a block entity type that owns the block",
                         decl.id

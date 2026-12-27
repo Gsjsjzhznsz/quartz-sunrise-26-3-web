@@ -36,6 +36,15 @@ pub fn recipe_type(file: &str, serializer: &str) -> Result<String, String> {
                 source_path(file)
             )
         })
+        .or_else(|err| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                log::warn!("wasm: skipping {err}");
+                Ok(serializer.to_owned())
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Err(err)
+        })
 }
 
 #[cfg(test)]

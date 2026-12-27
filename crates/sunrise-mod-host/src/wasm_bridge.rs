@@ -507,6 +507,7 @@ pub extern "C" fn sr_wasm_wire_v2_host(
             client_ref: s.client.map(|p| unsafe { &*p }),
             client: s.client_mut.map(|p| unsafe { &mut *p }),
             draw: s.draw.map(|p| unsafe { &mut *p }),
+            registrar: s.registrar.map(|p| unsafe { &mut *p }),
         };
         mod_api::wire_v2_host::dispatch_wire_v2_host(op, req, &mut scope)
     });
@@ -1935,6 +1936,20 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             });
             w.put(&v);
             w.into_bytes()
+        }
+        331..=337 => {
+            // Horizon ABI v1 EntitiesBackend optional queries (e.g. equivalent.hmod op=337):
+            // return encoded None (0u8) instead of empty buffer so guest Option<T> decoding
+            // never panics with Eof.
+            WARNED_OPS.with(|set| {
+                if set.borrow_mut().insert(op) {
+                    log::debug!(
+                        "wasm-bridge: horizon v1 entity op={op} (req_len={}) -> None",
+                        req.len()
+                    );
+                }
+            });
+            vec![0u8]
         }
         338 => {
             // EntitiesBackend::entity_on_ground(entity: EntityRef) -> Option<bool>
