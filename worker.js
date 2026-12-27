@@ -11,7 +11,7 @@ import {
   sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close,
   sr_lan_open, sr_lan_accept, sr_lan_close, sr_http_request, sr_http_read_more,
 } from './sr-host.js?v=eeea723199fa4a16';
-import { wasmModManager } from './sr-wasm-mods.js?v=098f140ad9a8884e';
+import { wasmModManager } from './sr-wasm-mods.js?v=64d9fd4052915109';
 import * as glue from './out/sunrise_client.js?v=597e255a23ea1096';
 
 let ctrl = null;
@@ -80,6 +80,9 @@ function setupRuntime(module, memory, ctrlBuf, netSab, netPort, modBundle) {
     spawn: spawnNested,
   });
 
+  wasmModManager.setOnRegisterTrace((trace) => {
+    try { self.postMessage({ type: 'mod-register-trace', trace }); } catch {}
+  });
   if (modBundle) {
     wasmModManager.installWorkerBundle(modBundle, log);
   }
@@ -166,7 +169,22 @@ self.onmessage = (e) => {
     }
     return;
   }
+  if (d.type === 'mod-register-trace') {
+    if (d.trace) wasmModManager.applyRegisterTrace(d.trace);
+    return;
+  }
+  if (d.type === 'update-mod-bundle') {
+    if (d.modBundle) {
+      const log = (s) => self.postMessage({ type: 'log', text: `[w${activeTid >= 0 ? activeTid : '?'}] ${s}` });
+      wasmModManager.installWorkerBundle(d.modBundle, log);
+    }
+    return;
+  }
   if (d.type === 'run') {
+    if (d.modBundle && wasmModManager.count() === 0) {
+      const log = (s) => self.postMessage({ type: 'log', text: `[w${d.tid}] ${s}` });
+      wasmModManager.installWorkerBundle(d.modBundle, log);
+    }
     spawnPort = d.spawnPort || null;
     if (!prewarmed) {
       self.postMessage({ type: 'spawn-init-fail', tid: d.tid, message: 'prewarmed instance missing' });

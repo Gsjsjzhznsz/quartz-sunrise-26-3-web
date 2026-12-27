@@ -11,7 +11,7 @@
 Error.stackTraceLimit = 100;
 
 import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close, sr_http_request, sr_http_read_more } from './sr-host.js?v=eeea723199fa4a16';
-import { wasmModManager } from './sr-wasm-mods.js?v=098f140ad9a8884e';
+import { wasmModManager } from './sr-wasm-mods.js?v=64d9fd4052915109';
 import { createNetSab } from './sr-net-ipc.js?v=13976601f75b26f8';
 import { CrashGuardian } from './crash-guardian.js?v=e585ed49876974c1';
 import * as glue from './out/sunrise_client.js?v=597e255a23ea1096';
@@ -1538,7 +1538,15 @@ async function loadDynamicWasmMods() {
       const enabled = enabledMap.has(id) ? enabledMap.get(id) : true;
       archives.push({ name, bytes, enabled });
     }
-    return await wasmModManager.loadFromArchives(archives);
+    const res = await wasmModManager.loadFromArchives(archives);
+    if (spawnCoordinator) {
+      try {
+        spawnCoordinator.postMessage({ type: 'update-mod-bundle', modBundle: wasmModManager.getWorkerBundle() });
+      } catch (e) {
+        logLine('[wasm-mods] 同步 modBundle 到协调器失败：' + (e && e.message || e));
+      }
+    }
+    return res;
   } catch (e) {
     logLine('[wasm-mods] 动态加载流程异常：' + (e && e.message || e));
     return { loaded: [], failed: [] };
@@ -1909,15 +1917,15 @@ async function boot() {
     // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
-    const WASM_GZ_HASH = '0965f023d636f632';
-    const WASM_CDN_TAG = 'wasm-0965f023d636f632-p6';
+    const WASM_GZ_HASH = '96e56cb2302f54c1';
+    const WASM_CDN_TAG = 'wasm-96e56cb2302f54c1-p6';
     const WASM_PARTS = [
-      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '280e99e5dd2af570', size: 4004834 },
-      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '6c69cf2d1efe8824', size: 4004834 },
-      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '3d9e12141090c7c2', size: 4004834 },
-      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '992c1b1809d46a8d', size: 4004834 },
-      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: 'b8c0db9dc2e7507d', size: 4004834 },
-      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '24bf5ecee056b901', size: 4004830 }
+      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: 'f8f2af58c3867831', size: 4045401 },
+      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: 'e05893e6568443e8', size: 4045401 },
+      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: 'c209c494c2cc2bf1', size: 4045401 },
+      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '60baba5b359fbdc7', size: 4045401 },
+      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '0b47ce4877d4949e', size: 4045401 },
+      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '816246ddde119b8b', size: 4045398 }
     ];
     // 6×4MB 真·多线程并发分片下载器：
     // 1) 并行 HEAD 测速选出最快的 6 个 CDN 节点，将分片轮询分配到 Top-3 不同 CDN 域名并发拉取；
@@ -2216,6 +2224,9 @@ async function boot() {
       spawnCoordinator.onmessage = (e) => {
         const d = e.data;
         if (d && d.type === 'log') logLine(d.text);
+        else if (d && d.type === 'mod-register-trace') {
+          if (d.trace) wasmModManager.applyRegisterTrace(d.trace);
+        }
         // SR_R23: 楔死看门狗升级——协调器在页面被引擎阻塞/不阻塞时都能观测
         // 相位表与锁镜像；持续冻结时升级为启动失败横幅（单核重试按钮）。
         else if (d && d.type === 'wedge') showRetry(new Error(d.message || '分配器冻结'), true);
@@ -2259,6 +2270,11 @@ async function boot() {
       }
       spawnCoordinator.postMessage({ type: 'init', module, memory, ctrl: spawnCtrl, workerUrl, telAddr, telSlots: 65, telStride: 4, opAddr, canaryAddr, lockLogAddr, netSab, netCtrlPort: coordNetPort, modBundle: wasmModManager.getWorkerBundle() }, coordTransfers);
       window.SRCoordinator = spawnCoordinator;
+      wasmModManager.setOnRegisterTrace((trace) => {
+        if (spawnCoordinator) {
+          try { spawnCoordinator.postMessage({ type: 'mod-register-trace', trace }); } catch {}
+        }
+      });
     } catch (err) {
       console.warn('[壳] spawn 协调器创建失败，退回页面仲裁（嵌套 spawn 在主线程 join 期间会饿死）', err);
       spawnCoordinator = null;

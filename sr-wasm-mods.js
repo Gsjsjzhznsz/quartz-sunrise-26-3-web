@@ -608,6 +608,7 @@ export class WasmModInstance {
       let outPtr = 0;
       let bigPtr = 0;
       let bigLen = 0;
+      this._activeHook = Number(op) | 0; this.lastHostOp = -1; this.lastHostStatus = -99; this.lastHostReplyLen = 0;
       try {
         if (reqLen > 0) {
           reqPtr = allocFn(reqLen) >>> 0;
@@ -637,7 +638,7 @@ export class WasmModInstance {
       } catch (e) {
         this.poisoned = true;
         this.lastError = String(e?.message || e);
-        this._onLog(`[wasm-mods] Wire v2 模组 ${this.id} 执行异常，已隔离禁用：${this.lastError}`);
+        this._onLog(`[wasm-mods] Wire v2 模组 ${this.id} hook(${op}) 执行异常 (lastHostOp=${this.lastHostOp} status=${this.lastHostStatus} rlen=${this.lastHostReplyLen})，已隔离禁用：${this.lastError}`);
         return null;
       } finally {
         if (typeof deallocFn === 'function') {
@@ -656,6 +657,9 @@ export class WasmModInstance {
       const ptr = inFn(payload.byteLength) >>> 0;
       if (payload.byteLength > 0) {
         new Uint8Array(this.memory.buffer, ptr, payload.byteLength).set(payload);
+      }
+      if (this.id === 'equivalent' && [20, 22, 23, 25, 32, 554].includes(Number(op))) {
+        const side = payload.byteLength >= 4 ? new DataView(payload.buffer, payload.byteOffset, 4).getUint32(0, true) : -1;
       }
       const ret = this.abiKind === 'horizon-v1'
         ? hookFn(Number(op) | 0)
@@ -858,6 +862,12 @@ export function instantiateWasmMod(stdModule, modBytesOrModule, meta, hostBridge
           const reply = hostBridge?.handleHorizonHost
             ? hostBridge.handleHorizonHost(meta.id, op | 0, req)
             : new Uint8Array(0);
+          if (meta.id === 'equivalent' && (!reply || reply.byteLength === 0) && hostBridge?.onLog) {
+            if (modRef && !modRef._eqMissOps) modRef._eqMissOps = new Set();
+            if (modRef && !modRef._eqMissOps.has(op | 0)) {
+              modRef._eqMissOps.add(op | 0);
+            }
+          }
           if (!reply || reply.byteLength === 0) return 0;
           if (reply.byteLength <= (cap >>> 0)) {
             new Uint8Array(memory.buffer, out >>> 0, reply.byteLength).set(reply);
@@ -1106,6 +1116,12 @@ export async function instantiateWasmModAsync(stdModule, modBytesOrModule, meta,
           const reply = hostBridge?.handleHorizonHost
             ? hostBridge.handleHorizonHost(meta.id, op | 0, req)
             : new Uint8Array(0);
+          if (meta.id === 'equivalent' && (!reply || reply.byteLength === 0) && hostBridge?.onLog) {
+            if (modRef && !modRef._eqMissOps) modRef._eqMissOps = new Set();
+            if (modRef && !modRef._eqMissOps.has(op | 0)) {
+              modRef._eqMissOps.add(op | 0);
+            }
+          }
           if (!reply || reply.byteLength === 0) return 0;
           if (reply.byteLength <= (cap >>> 0)) {
             new Uint8Array(memory.buffer, out >>> 0, reply.byteLength).set(reply);
@@ -1230,9 +1246,25 @@ function buildWireV2Imports(modModule, meta, hostBridge, state) {
           const req = (reqLen >>> 0) > 0
             ? new Uint8Array(mem.buffer, reqPtr >>> 0, reqLen >>> 0).slice()
             : new Uint8Array(0);
+          if ((op >>> 0) === 0 && req.byteLength > 0 && state.modRef && state.modRef._onLog) {
+            state.modRef._onLog(`[wmod-v2] ${meta.id}: ${new TextDecoder().decode(req)}`);
+          }
           const res = hostBridge?.handleWireV2Host
             ? hostBridge.handleWireV2Host(meta.id, op >>> 0, req)
             : { status: -2, bytes: null };
+          if (state.modRef && meta.id === 'ae2' && state.modRef._activeHook === 360 && state.modRef._onLog) {
+            const rq = Array.from(req.slice(0, 8)).map(b => b.toString(16).padStart(2, '0')).join('');
+            const rp = res && res.bytes ? Array.from(res.bytes.slice(0, 8)).map(b => b.toString(16).padStart(2, '0')).join('') : '';
+            state.modRef._ae2Count = (state.modRef._ae2Count || 0) + 1;
+            if (state.modRef._ae2Count <= 5 || state.modRef._ae2Count >= 44 || (op >>> 0) !== 73) {
+              state.modRef._onLog(`[ae2-360 #${state.modRef._ae2Count}] op=${op >>> 0} req=${rq} status=${res ? res.status : -99} rep=${rp}`);
+            }
+          }
+          if (state.modRef) {
+            state.modRef.lastHostOp = op >>> 0;
+            state.modRef.lastHostStatus = res ? res.status : -99;
+            state.modRef.lastHostReplyLen = res && res.bytes ? res.bytes.byteLength : 0;
+          }
           if (!res) return -2;
           if (res.status < 0) return res.status | 0;
           const reply = res.bytes;
@@ -1374,6 +1406,38 @@ class WasmModManager {
     this._errors = new Map();   // id -> error string
     this._log = (msg) => console.log(msg);
     this._engineBridge = null;  // 可选：Rust 引擎回调桥
+    this._registerTraces = new Map(); // id -> { modId, abiKind, targetOp, reqBytes, replies }
+    this._recordingRegister = null;
+    this._replayingRegister = null;
+    this._onRegisterTrace = null;
+  }
+
+  setOnRegisterTrace(fn) {
+    this._onRegisterTrace = typeof fn === 'function' ? fn : null;
+  }
+
+  applyRegisterTrace(trace) {
+    if (!trace || !trace.modId) return;
+    this._registerTraces.set(trace.modId, trace);
+    const inst = this._mods.get(trace.modId);
+    if (inst && !inst._registerReplayed && !inst.poisoned) {
+      this._replayRegisterOnInstance(inst, trace);
+    }
+  }
+
+  _replayRegisterOnInstance(inst, trace) {
+    if (!inst || !trace || inst._registerReplayed || inst.poisoned) return;
+    inst._registerReplayed = true;
+    const prev = this._replayingRegister;
+    this._replayingRegister = { modId: inst.id, replies: trace.replies || [], idx: 0 };
+    try {
+      inst.callHook(trace.targetOp, trace.reqBytes || new Uint8Array(0));
+      this._log(`[wasm-mods] ✓ 重放 ${inst.id} register 状态 (${this._replayingRegister.idx}/${(trace.replies || []).length} ops)`);
+    } catch (e) {
+      this._log(`[wasm-mods] ⚠ 重放 ${inst.id} register 失败: ${e?.message || e}`);
+    } finally {
+      this._replayingRegister = prev;
+    }
   }
 
   setLogger(fn) {
@@ -1566,17 +1630,65 @@ class WasmModManager {
     this._wireV2AbiHex = wireV2AbiHex;
     this._engineBridge = {
       handleWireV2Host: hasWireV2
-        ? (modId, op, reqBytes) => this._dispatchWireV2ToEngine(op, reqBytes)
+        ? (modId, op, reqBytes) => {
+            const rep = this._replayingRegister;
+            if (rep && rep.modId === modId) {
+              const entry = rep.replies[rep.idx++];
+              if (entry && entry.op === op) return { status: entry.status, bytes: entry.bytes };
+              return { status: -2, bytes: null };
+            }
+            const res = this._dispatchWireV2ToEngine(op, reqBytes);
+            const rec = this._recordingRegister;
+            if (rec && rec.modId === modId) {
+              rec.replies.push({ op, status: res.status, bytes: res.bytes ? res.bytes.slice() : null });
+            }
+            return res;
+          }
         : () => ({ status: -2, bytes: null }),
       handleHorizonHost: hasHorizonV1
         ? (modId, op, reqBytes) => {
+            const rep = this._replayingRegister;
+            if (rep && rep.modId === modId) {
+              const entry = rep.replies[rep.idx++];
+              if (entry && entry.op === op) return entry.bytes || new Uint8Array(0);
+              return new Uint8Array(0);
+            }
             if (op === -253) {
               const hist = this._hostOpHistory.get(modId);
               if (hist && hist.length) {
                 this._log(`[wasm-mods] ${modId} panic 前最近宿主调用: ${hist.join(' -> ')}`);
               }
             }
-            let reply = this._dispatchToEngine(op, reqBytes);
+            let effReq = reqBytes;
+            if (modId === 'equivalent' && op === 110 && reqBytes && reqBytes.byteLength >= 85) {
+              // Translate Horizon v1 single-node flat Text ([1u32, 0u32, 0u8, content, style, meta])
+              // -> Sunrise v2 Text ([content, style, children=0u32, meta])
+              const dv = new DataView(reqBytes.buffer, reqBytes.byteOffset, reqBytes.byteLength);
+              if (dv.getUint32(17, true) === 1 && dv.getUint32(21, true) === 0 && reqBytes[25] === 0 && dv.getUint32(26, true) === 0) {
+                const sLen = dv.getUint32(30, true);
+                const afterStyle = 34 + sLen + 19; // 11 option bytes + 8 byte empty compound
+                if (afterStyle + 8 <= reqBytes.byteLength) {
+                  const out = new Uint8Array(reqBytes.byteLength - 9 + 4);
+                  let o = 0;
+                  out.set(reqBytes.subarray(0, 17), o); o += 17;
+                  out.set(reqBytes.subarray(26, afterStyle), o); o += (afterStyle - 26);
+                  // children = 0u32 (already 0)
+                  o += 4;
+                  out.set(reqBytes.subarray(afterStyle), o);
+                  effReq = out;
+                }
+              }
+            }
+            let reply = this._dispatchToEngine(op, effReq);
+            if (modId === 'equivalent' && op !== -253 && op < 1100 && (!reply || reply.byteLength === 0)) {
+              const rlen = reqBytes ? reqBytes.byteLength : 0;
+              if (!this._eqMissLogged) this._eqMissLogged = new Set();
+              const k = `${op}:${rlen}`;
+              if (!this._eqMissLogged.has(k)) {
+                this._eqMissLogged.add(k);
+                this._log(`[eq-miss-live] op=${op} reqLen=${rlen}`);
+              }
+            }
             if (UNIT_REGISTRAR_OPS.has(op) && reply && reply.byteLength === 1 && reply[0] === 0) {
               reply = new Uint8Array(0);
             }
@@ -1584,6 +1696,10 @@ class WasmModManager {
             // whereas Sunrise's newer host encodes Ok(SettingKey(u32)) (5 bytes [0, ...]). Trim the 4-byte key for horizon-v1.
             if (op === 1222 && reply && reply.byteLength >= 2 && reply[0] === 0) {
               reply = new Uint8Array([0]);
+            }
+            const rec = this._recordingRegister;
+            if (rec && rec.modId === modId && op !== -253) {
+              rec.replies.push({ op, bytes: reply ? reply.slice() : new Uint8Array(0) });
             }
             if (op !== -253) {
               let hist = this._hostOpHistory.get(modId);
@@ -1693,11 +1809,21 @@ class WasmModManager {
 
   getWorkerBundle() {
     if (!this._workerBundle || !this._workerBundle.mods.length) return null;
+    if (this._registerTraces && this._registerTraces.size > 0) {
+      return Object.assign({}, this._workerBundle, {
+        registerTraces: Object.fromEntries(this._registerTraces),
+      });
+    }
     return this._workerBundle;
   }
 
   installWorkerBundle(bundle, logFn) {
     if (typeof logFn === 'function') this._log = logFn;
+    if (bundle && bundle.registerTraces && typeof bundle.registerTraces === 'object') {
+      for (const [k, v] of Object.entries(bundle.registerTraces)) {
+        if (v) this._registerTraces.set(k, v);
+      }
+    }
     this._lazyBundle = (bundle && Array.isArray(bundle.mods) && bundle.mods.length)
       ? bundle : null;
     this._lazyInstantiated = false;
@@ -1758,6 +1884,12 @@ class WasmModManager {
           inst.horizonHooks = new Set(Array.isArray(entry.horizonHooks) ? entry.horizonHooks : [1]);
         }
         this._mods.set(entry.meta.id, inst);
+
+        this._log(`[wasm-mods][worker] ✓ 延迟链接 ${entry.meta.id} (${inst.abiKind})`);
+        const rtrace = this._registerTraces.get(entry.meta.id);
+        if (rtrace && !inst._registerReplayed) {
+          this._replayRegisterOnInstance(inst, rtrace);
+        }
       } catch (e) {
         this._log(`[wasm-mods][worker] ✗ 延迟链接 ${entry.meta?.id || '?'} 失败：${e?.message || e}`);
       }
@@ -1861,7 +1993,18 @@ class WasmModManager {
         const hasId = inst.horizonHooks ? inst.horizonHooks.has(id) : false;
         const hasName = hookName && inst.hookNames ? inst.hookNames.has(hookName) : false;
         if (!hasId && !hasName) continue;
-        const reply = inst.callHook(id, reqBytes);
+        let reply;
+        if (id === 1 && !this._replayingRegister) {
+          inst._registerReplayed = true;
+          const rec = { modId: inst.id, abiKind: 'wire-v2', targetOp: id, reqBytes: new Uint8Array(reqBytes), replies: [] };
+          this._recordingRegister = rec;
+          try { reply = inst.callHook(id, reqBytes); } finally { this._recordingRegister = null; }
+          this._registerTraces.set(inst.id, rec); this._log(`[wasm-mods] ✓ 已录制 ${inst.id} register (${rec.replies.length} ops)`);
+          try { this._onRegisterTrace?.(rec); } catch {}
+        } else {
+          const v2Req = (id === 20 && (!reqBytes || reqBytes.byteLength === 0)) ? new Uint8Array(4) : reqBytes;
+          reply = inst.callHook(id, v2Req);
+        }
         if (reply !== null) lastReply = reply;
         continue;
       }
@@ -1884,8 +2027,18 @@ class WasmModManager {
       const targetOp = (matchedName && VERIFIED_HORIZON_V1_OP[matchedName] !== undefined)
         ? VERIFIED_HORIZON_V1_OP[matchedName]
         : id;
-      const adaptedBytes = adaptHorizonV1Payload(targetOp, id, reqBytes);
-      const reply = inst.callHook(targetOp, adaptedBytes);
+      const adaptedBytes = (id === 20 && (!reqBytes || reqBytes.byteLength === 0)) ? new Uint8Array(4) : adaptHorizonV1Payload(targetOp, id, reqBytes);
+      let reply;
+      if (id === 1 && !this._replayingRegister) {
+        inst._registerReplayed = true;
+        const rec = { modId: inst.id, abiKind: 'horizon-v1', targetOp, reqBytes: new Uint8Array(adaptedBytes), replies: [] };
+        this._recordingRegister = rec;
+        try { reply = inst.callHook(targetOp, adaptedBytes); } finally { this._recordingRegister = null; }
+        this._registerTraces.set(inst.id, rec); this._log(`[wasm-mods] ✓ 已录制 ${inst.id} register (${rec.replies.length} ops)`);
+        try { this._onRegisterTrace?.(rec); } catch {}
+      } else {
+        reply = inst.callHook(targetOp, adaptedBytes);
+      }
       if (reply !== null) lastReply = reply;
     }
     return lastReply;

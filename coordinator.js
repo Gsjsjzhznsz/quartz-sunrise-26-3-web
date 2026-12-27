@@ -16,6 +16,7 @@
 'use strict';
 
 let mod = null, mem = null, ctrl = null, workerUrl = '', netSab = null, netCtrlPort = null, modBundle = null;
+const registerTraces = new Map();
 const PREWARM_TARGET = 2;
 const PREWARM_MAX = 4;
 const prewarmPool = [];
@@ -413,7 +414,7 @@ function doSpawn(tid, isMainSpawn = false, attempt = 0) {
     w.onmessage = (e) => onWorkerMsg(e, tid);
     ch.port2.onmessage = (e) => onWorkerMsg(e, tid);
     if (warm) {
-      w.postMessage({ type: 'run', tid, spawnPort: ch.port1 }, [ch.port1]);
+      w.postMessage({ type: 'run', tid, spawnPort: ch.port1, modBundle }, [ch.port1]);
       schedulePrewarm(600);
     } else {
       const cTransfers = [ch.port1];
@@ -467,6 +468,20 @@ function onWorkerMsg(e, fallbackTid) {
   const tid = (typeof d.tid === 'number') ? d.tid : fallbackTid;
   switch (d.type) {
     case 'log': relay(d.text); break;
+    case 'mod-register-trace': {
+      const trace = d.trace;
+      if (trace && trace.modId) {
+        registerTraces.set(trace.modId, trace);
+        if (modBundle) {
+          modBundle = Object.assign({}, modBundle, { registerTraces: Object.fromEntries(registerTraces) });
+        }
+        try { self.postMessage({ type: 'mod-register-trace', trace }); } catch {}
+        for (const pw of prewarmPool) {
+          try { pw.postMessage({ type: 'mod-register-trace', trace }); } catch {}
+        }
+      }
+      break;
+    }
     case 'spawn-req': doSpawn(tid); break;
     case 'spawn-init-ok': finish(tid, true); break;
     case 'spawn-init-fail': finish(tid, false, d.message); break;
@@ -518,6 +533,31 @@ self.onmessage = (e) => {
     lockLogAddr = d.lockLogAddr || 0;
     relay('[壳·协调] 嵌套 spawn 协调器就绪（已启用预热线程池 + 模组桥接同步）');
     schedulePrewarm(6000);
+    return;
+  }
+  if (d.type === 'mod-register-trace') {
+    const trace = d.trace;
+    if (trace && trace.modId) {
+      registerTraces.set(trace.modId, trace);
+      if (modBundle) {
+        modBundle = Object.assign({}, modBundle, { registerTraces: Object.fromEntries(registerTraces) });
+      }
+      for (const pw of prewarmPool) {
+        try { pw.postMessage({ type: 'mod-register-trace', trace }); } catch {}
+      }
+      relay(`[壳·协调] 缓存 registerTrace: ${trace.modId} (${(trace.replies || []).length} ops)`);
+    }
+    return;
+  }
+  if (d.type === 'update-mod-bundle') {
+    modBundle = d.modBundle || null;
+    if (modBundle && registerTraces.size > 0) {
+      modBundle = Object.assign({}, modBundle, { registerTraces: Object.fromEntries(registerTraces) });
+    }
+    relay(`[壳·协调] 收到 modBundle: ${modBundle ? modBundle.mods.length : 0} 个模组, prewarmPool=${prewarmPool.length}`);
+    for (const w of prewarmPool) {
+      try { w.postMessage({ type: 'update-mod-bundle', modBundle }); } catch {}
+    }
     return;
   }
   if (d.type === 'wire') {
