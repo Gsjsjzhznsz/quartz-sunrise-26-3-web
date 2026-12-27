@@ -2513,13 +2513,20 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
         }
         549 => {
             // LivingBackend::living_equipment(living: LivingRef, slot: EquipmentSlot) -> Option<ItemStack>
-            let v = match (r.take::<mod_api::LivingRef>(), r.take::<mod_api::EquipmentSlot>()) {
+            let v: Option<ItemStack> = match (r.take::<mod_api::LivingRef>(), r.take::<mod_api::EquipmentSlot>()) {
                 (Ok(living), Ok(slot)) => with_scope(|s| {
+                    let collect = |b: &dyn mod_api::Backend| -> Option<ItemStack> {
+                        let mut out: Option<ItemStack> = None;
+                        b.living_equipment(living, slot, &mut |sv| {
+                            out = sv.project();
+                        })?;
+                        out
+                    };
                     s.server_mut
-                        .and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.living_equipment(living, slot)))
-                        .or_else(|| s.server.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.living_equipment(living, slot))))
-                        .or_else(|| s.client_mut.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.living_equipment(living, slot))))
-                        .or_else(|| s.client.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.living_equipment(living, slot))))
+                        .and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(&collect))
+                        .or_else(|| s.server.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(&collect)))
+                        .or_else(|| s.client_mut.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(&collect)))
+                        .or_else(|| s.client.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(&collect)))
                 }),
                 _ => None,
             };
