@@ -1,0 +1,76 @@
+name: build-wire-v2-mods
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [wasm-port]
+    paths:
+      - 'scripts/build_wire_v2_mods.py'
+      - '.github/workflows/build-wire-v2-mods.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-wire-v2-mods
+  cancel-in-progress: true
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout quartz-sunrise-26-3-web (wasm-port)
+        uses: actions/checkout@v4
+        with:
+          ref: wasm-port
+
+      - name: Clone sunrise-aot-mods (read-only)
+        run: |
+          git clone --depth 1 https://github.com/Gsjsjzhznsz/sunrise-aot-mods.git /tmp/sunrise-aot-mods
+
+      - name: Install Rust toolchain (wasm32-unknown-unknown)
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustc --version
+
+      - name: Build Wire ABI v2 .smod packages
+        run: |
+          python3 -u scripts/build_wire_v2_mods.py \
+            --mods-dir /tmp/sunrise-aot-mods/mods \
+            --api-dir crates/sunrise-mod-api \
+            --out-dir /tmp/wirev2-out \
+            --work-dir /tmp/wirev2-ws \
+            --target-dir /tmp/wirev2-target \
+            --repo "${{ github.repository }}" \
+            --tag wire-v2-mods \
+            --engine-commit "${{ github.sha }}" \
+            --timeout 180
+
+      - name: Publish GitHub Release wire-v2-mods
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TOTAL=$(python3 -c "import json; print(json.load(open('/tmp/wirev2-out/wire-v2-index.json'))['total'])")
+          gh release delete wire-v2-mods --yes --cleanup-tag 2>/dev/null || true
+          gh release create wire-v2-mods \
+            --target wasm-port \
+            --title "Sunrise Wire ABI v2 Mods (${TOTAL} mods · ABI 0x87b8460c8db98475)" \
+            --notes "Auto-built ${TOTAL} standalone Sunrise Wire ABI v2 (.smod) mods against engine commit ${GITHUB_SHA:0:8} (1,033 auto-generated host opcodes, ABI 0x87b8460c8db98475, zero dylink.0 dependency)." \
+            /tmp/wirev2-out/*-wirev2.smod /tmp/wirev2-out/wire-v2-index.json
+
+      - name: Sync market/wire-v2-index.json to gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin gh-pages
+          git worktree add /tmp/ghp FETCH_HEAD
+          mkdir -p /tmp/ghp/market
+          cp /tmp/wirev2-out/wire-v2-index.json /tmp/ghp/market/wire-v2-index.json
+          cd /tmp/ghp
+          git add market/wire-v2-index.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(market): update wire-v2-index.json (${GITHUB_SHA:0:8})"
+            git push origin HEAD:gh-pages
+          fi
