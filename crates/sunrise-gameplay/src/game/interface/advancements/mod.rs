@@ -1097,12 +1097,40 @@ impl crate::game::ServerGame<'_> {
         if allowed.is_empty() || self.no_player_here() {
             return taken_back;
         }
+        // Flatten recursive advancement -> recipe_unlocked -> trigger_criteria -> award ->
+        // commit_merchant_reward -> recipe_unlocked chains into an iterative queue so
+        // Safari/WebKit's smaller Web Worker call stack cannot overflow.
+        std::thread_local! {
+            static RECIPE_UNLOCK_ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+            static RECIPE_UNLOCK_QUEUE: std::cell::RefCell<std::collections::VecDeque<String>> =
+                const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+        }
+        if RECIPE_UNLOCK_ACTIVE.with(|a| a.get()) {
+            RECIPE_UNLOCK_QUEUE.with(|q| q.borrow_mut().extend(allowed));
+            return taken_back;
+        }
+        struct ActiveGuard;
+        impl Drop for ActiveGuard {
+            fn drop(&mut self) {
+                RECIPE_UNLOCK_ACTIVE.with(|a| a.set(false));
+                RECIPE_UNLOCK_QUEUE.with(|q| q.borrow_mut().clear());
+            }
+        }
+        RECIPE_UNLOCK_ACTIVE.with(|a| a.set(true));
+        let _guard = ActiveGuard;
+        RECIPE_UNLOCK_QUEUE.with(|q| q.borrow_mut().extend(allowed));
         self.load_advancements();
         let tree = self.common.adv.tree.clone();
-        for r in &allowed {
-            let list = tree.recipe_criteria(r);
+        let mut steps = 0usize;
+        while let Some(r) = RECIPE_UNLOCK_QUEUE.with(|q| q.borrow_mut().pop_front()) {
+            steps += 1;
+            if steps > 16_384 {
+                log::warn!("Sunrise: recipe_unlocked advancement chain exceeded 16384 steps, stopping");
+                break;
+            }
+            let list = tree.recipe_criteria(&r);
             self.trigger_criteria(&tree, &list, |c, w| {
-                adv::id_matches(&c["recipes"], "recipe", r, w)
+                adv::id_matches(&c["recipes"], "recipe", &r, w)
             });
         }
         taken_back
