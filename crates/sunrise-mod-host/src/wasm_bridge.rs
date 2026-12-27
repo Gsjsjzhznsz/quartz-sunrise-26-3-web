@@ -1790,7 +1790,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
 
         // ── Config, World, Entities, Players, ConfigFiles (20, 178, 188, 273, 327, 341, 381, 466, 640, 641, 672, 1047, 1048, 1120..1123, 1133) ──
         20 => {
-            // ConfigHost::dimension() -> String
+            // ConfigHost::dimension() -> &'static str (Horizon v1 static string: tag=1u8 + slot=0u32 + String)
             let dim = with_scope(|s| {
                 s.server_mut
                     .map(|p| unsafe { (&*p).dimension().to_owned() })
@@ -1799,7 +1799,73 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                     .or_else(|| s.client.map(|p| unsafe { (&*p).dimension().to_owned() }))
                     .unwrap_or_else(|| "minecraft:overworld".to_owned())
             });
+            w.put(&1u8);
+            w.put(&0u32);
             w.put(&dim);
+            w.into_bytes()
+        }
+        24 => {
+            // EntitiesHost::level(dimension: String) -> Option<LevelRef>
+            let v = r.take::<String>().ok().and_then(|dim| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { (&*p).level(&dim) })
+                        .or_else(|| s.server.and_then(|p| unsafe { (&*p).level(&dim) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { (&*p).level(&dim) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { (&*p).level(&dim) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        110 => {
+            // Horizon v1 ServerHost::open_menu(uuid: u128, rows: u8, title: Text, items: Vec<Option<ItemStack>>, replace: MenuReplace) -> Result<Option<i32>, OpenMenuError>
+            let decoded = (
+                r.take::<u128>(),
+                r.take::<u8>(),
+                r.take::<Text>(),
+                r.take::<Vec<Option<ItemStack>>>(),
+                r.take::<mod_api::MenuReplace>(),
+            );
+            if let (Ok(uuid), Ok(rows), Ok(title), Ok(items), Ok(replace)) = decoded {
+                let res: Result<Option<i32>, mod_api::OpenMenuError> = with_scope(|s| {
+                    let Some(p) = s.server_mut else {
+                        return Err(mod_api::OpenMenuError::PlayerUnavailable);
+                    };
+                    let host = unsafe { &mut *p };
+                    let Some(player) = host.player(uuid) else {
+                        return Ok(None);
+                    };
+                    let opened = {
+                        let Some(bm) = mod_api::backend_mut_of(host) else {
+                            return Err(mod_api::OpenMenuError::PlayerUnavailable);
+                        };
+                        bm.player_open_chest_menu(player, rows, title, items, replace)
+                    };
+                    match opened {
+                        Ok(menu) => {
+                            let wid = mod_api::backend_of(&*host)
+                                .and_then(|b| b.menu_container_id(menu))
+                                .unwrap_or(1);
+                            Ok(Some(wid))
+                        }
+                        Err(e) => Err(e),
+                    }
+                });
+                match res {
+                    Ok(opt) => {
+                        w.put(&0u8);
+                        w.put(&opt);
+                    }
+                    Err(_) => {
+                        w.put(&1u8);
+                        w.put(&4u32);
+                    }
+                }
+                return w.into_bytes();
+            }
+            w.put(&1u8);
+            w.put(&4u32);
             w.into_bytes()
         }
         178 => {
@@ -2031,6 +2097,20 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.put(&v);
             w.into_bytes()
         }
+        365 => {
+            // EntitiesBackend::entity_is_shift_key_down(entity: EntityRef) -> Option<bool>
+            let v = r.take::<EntityRef>().ok().and_then(|entity| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| unsafe { entity.is_crouching(&*p) })
+                        .or_else(|| s.server.and_then(|p| unsafe { entity.is_crouching(&*p) }))
+                        .or_else(|| s.client_mut.and_then(|p| unsafe { entity.is_crouching(&*p) }))
+                        .or_else(|| s.client.and_then(|p| unsafe { entity.is_crouching(&*p) }))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
         366 => {
             // EntitiesBackend::entity_is_crouching(entity: EntityRef) -> Option<bool>
             let v = r.take::<EntityRef>().ok().and_then(|entity| {
@@ -2094,26 +2174,32 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.into_bytes()
         }
         427 => {
-            // KeysBackend::block_key_id(key: BlockKey) -> Option<&str>
-            let v: Option<String> = r.take::<BlockKey>().ok().and_then(|key| {
-                with_keys_backend(|b| b.block_key_id(key).map(str::to_owned))
-            });
+            // KeysBackend::block_key_id(key: BlockKey) -> String (Horizon v1 returns String, not Option<String>)
+            let v: String = r
+                .take::<BlockKey>()
+                .ok()
+                .and_then(|key| with_keys_backend(|b| b.block_key_id(key).map(str::to_owned)))
+                .unwrap_or_default();
             w.put(&v);
             w.into_bytes()
         }
         428 => {
-            // KeysBackend::item_key_id(key: ItemKey) -> Option<&str>
-            let v: Option<String> = r.take::<ItemKey>().ok().and_then(|key| {
-                with_keys_backend(|b| b.item_key_id(key).map(str::to_owned))
-            });
+            // KeysBackend::item_key_id(key: ItemKey) -> String (Horizon v1 returns String, not Option<String>)
+            let v: String = r
+                .take::<ItemKey>()
+                .ok()
+                .and_then(|key| with_keys_backend(|b| b.item_key_id(key).map(str::to_owned)))
+                .unwrap_or_default();
             w.put(&v);
             w.into_bytes()
         }
         429 => {
-            // KeysBackend::effect_key_id(key: EffectKey) -> Option<&str>
-            let v: Option<String> = r.take::<EffectKey>().ok().and_then(|key| {
-                with_keys_backend(|b| b.effect_key_id(key).map(str::to_owned))
-            });
+            // KeysBackend::effect_key_id(key: EffectKey) -> String (Horizon v1 returns String, not Option<String>)
+            let v: String = r
+                .take::<EffectKey>()
+                .ok()
+                .and_then(|key| with_keys_backend(|b| b.effect_key_id(key).map(str::to_owned)))
+                .unwrap_or_default();
             w.put(&v);
             w.into_bytes()
         }
@@ -2127,18 +2213,22 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.into_bytes()
         }
         431 => {
-            // KeysBackend::fluid_key_id(key: FluidKey) -> Option<&str>
-            let v: Option<String> = r.take::<FluidKey>().ok().and_then(|key| {
-                with_keys_backend(|b| b.fluid_key_id(key).map(str::to_owned))
-            });
+            // KeysBackend::fluid_key_id(key: FluidKey) -> String (Horizon v1 returns String, not Option<String>)
+            let v: String = r
+                .take::<FluidKey>()
+                .ok()
+                .and_then(|key| with_keys_backend(|b| b.fluid_key_id(key).map(str::to_owned)))
+                .unwrap_or_default();
             w.put(&v);
             w.into_bytes()
         }
         432 => {
-            // KeysBackend::block_entity_type_key_id(key: BlockEntityTypeKey) -> Option<&str>
-            let v: Option<String> = r.take::<BlockEntityTypeKey>().ok().and_then(|key| {
-                with_keys_backend(|b| b.block_entity_type_key_id(key).map(str::to_owned))
-            });
+            // KeysBackend::block_entity_type_key_id(key: BlockEntityTypeKey) -> String (Horizon v1 returns String, not Option<String>)
+            let v: String = r
+                .take::<BlockEntityTypeKey>()
+                .ok()
+                .and_then(|key| with_keys_backend(|b| b.block_entity_type_key_id(key).map(str::to_owned)))
+                .unwrap_or_default();
             w.put(&v);
             w.into_bytes()
         }
@@ -2421,6 +2511,82 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
             w.put(&v);
             w.into_bytes()
         }
+        549 => {
+            // LivingBackend::living_equipment(living: LivingRef, slot: EquipmentSlot) -> Option<ItemStack>
+            let v = match (r.take::<mod_api::LivingRef>(), r.take::<mod_api::EquipmentSlot>()) {
+                (Ok(living), Ok(slot)) => with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.living_equipment(living, slot)))
+                        .or_else(|| s.server.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.living_equipment(living, slot))))
+                        .or_else(|| s.client_mut.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.living_equipment(living, slot))))
+                        .or_else(|| s.client.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.living_equipment(living, slot))))
+                }),
+                _ => None,
+            };
+            w.put(&v);
+            w.into_bytes()
+        }
+        669 => {
+            // PlayerInventoryBackend::player_inventory_slots(player: PlayerRef) -> Option<Vec<(u32, ItemStack)>>
+            let v: Option<Vec<(u32, ItemStack)>> = r.take::<PlayerRef>().ok().and_then(|player| {
+                with_scope(|s| {
+                    let collect = |b: &dyn mod_api::Backend| -> Option<Vec<(u32, ItemStack)>> {
+                        let mut out: Option<Vec<(u32, ItemStack)>> = None;
+                        b.player_inventory_slots(player, &mut |view| {
+                            out = Some(
+                                view.iter()
+                                    .filter_map(|(slot, sv)| sv.project().map(|st| (slot, st)))
+                                    .collect(),
+                            );
+                        })?;
+                        out
+                    };
+                    s.server_mut
+                        .and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(collect))
+                        .or_else(|| s.server.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(collect)))
+                        .or_else(|| s.client_mut.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(collect)))
+                        .or_else(|| s.client.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(collect)))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        671 => {
+            // PlayerSessionBackend::player_persistent_data(player: PlayerRef) -> Option<Compound>
+            let v: Option<mod_api::Compound> = r.take::<PlayerRef>().ok().and_then(|player| {
+                with_scope(|s| {
+                    s.server_mut
+                        .map(|p| {
+                            mod_api::backend_of(unsafe { &*p })
+                                .and_then(|b| b.player_persistent_data(player).cloned())
+                                .unwrap_or_default()
+                        })
+                        .or_else(|| {
+                            s.server.map(|p| {
+                                mod_api::backend_of(unsafe { &*p })
+                                    .and_then(|b| b.player_persistent_data(player).cloned())
+                                    .unwrap_or_default()
+                            })
+                        })
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
+        677 => {
+            // PlayerModesBackend::player_abilities(player: PlayerRef) -> Option<PlayerAbilities>
+            let v = r.take::<PlayerRef>().ok().and_then(|player| {
+                with_scope(|s| {
+                    s.server_mut
+                        .and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.player_abilities(player)))
+                        .or_else(|| s.server.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.player_abilities(player))))
+                        .or_else(|| s.client_mut.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.player_abilities(player))))
+                        .or_else(|| s.client.and_then(|p| mod_api::backend_of(unsafe { &*p }).and_then(|b| b.player_abilities(player))))
+                })
+            });
+            w.put(&v);
+            w.into_bytes()
+        }
         672 => {
             // PlayersBackend::player_game_mode(player: PlayerRef) -> Option<GameMode>
             let v = r.take::<PlayerRef>().ok().and_then(|player| {
@@ -2587,7 +2753,7 @@ impl mod_api::Hooks for WasmBridgeMod {
             return;
         }
         let _guard = ScopeGuard::push(ActiveScope::from_server_mut(host));
-        let _ = self.call_hook_wire(hook_id::REGISTER_COMMANDS, &[]);
+        let _ = self.call_hook_wire(hook_id::REGISTER_COMMANDS, &[0u8; 4]);
     }
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
