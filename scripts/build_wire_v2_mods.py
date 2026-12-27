@@ -95,11 +95,40 @@ def rewrite_member_cargo(cargo_text: str, api_path: str, pkg_name: str, lib_name
     return text
 
 
+def strip_native_manifest(toml_text: str) -> str:
+    """Strip [native]/[runtime]/[internals]/builtin so Package::is_code() is false
+    and sunrise-mod-host mounts assets/data + WasmBridgeMod for Wire v2 .smod archives."""
+    out: list[str] = []
+    skipping = False
+    for line in toml_text.splitlines():
+        s = line.strip()
+        m = re.match(r"^\[\[?\s*([^\]\s]+)\s*\]\]?$", s)
+        if m:
+            sec = m.group(1).lower()
+            if (
+                sec == "native" or sec.startswith("native.")
+                or sec == "runtime" or sec.startswith("runtime.")
+                or sec == "internals" or sec.startswith("internals.")
+            ):
+                skipping = True
+                continue
+            skipping = False
+            out.append(line)
+            continue
+        if skipping:
+            continue
+        if re.match(r"^(?:builtin|internals)\s*=", s):
+            continue
+        out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).rstrip() + "\n"
+
+
 def package_smod(mod_dir: Path, wasm_path: Path, out_path: Path, manifest_path: Path | None) -> None:
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.write(wasm_path, "mod.wasm")
         if manifest_path and manifest_path.is_file():
-            zf.write(manifest_path, "sunrise-mod.toml")
+            cleaned = strip_native_manifest(manifest_path.read_text(encoding="utf-8", errors="replace"))
+            zf.writestr("sunrise-mod.toml", cleaned.encode("utf-8"))
         for subdir in ("assets", "data"):
             base = mod_dir / subdir
             if base.is_dir():
