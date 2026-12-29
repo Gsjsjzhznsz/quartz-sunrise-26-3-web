@@ -243,3 +243,26 @@ impl std::ops::Sub<WasmInstant> for WasmInstant {
         self.saturating_duration_since(rhs)
     }
 }
+
+/// Panic-free `SystemTime` replacement for `wasm32-unknown-unknown` guests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WasmSystemTime(u64);
+
+impl WasmSystemTime {
+    pub const UNIX_EPOCH: WasmSystemTime = WasmSystemTime(0);
+    pub fn now() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static EPOCH_MS: AtomicU64 = AtomicU64::new(1_767_000_000_000);
+        Self(EPOCH_MS.fetch_add(1, Ordering::Relaxed))
+    }
+    pub fn duration_since(&self, earlier: WasmSystemTime) -> Result<std::time::Duration, std::time::Duration> {
+        if self.0 >= earlier.0 {
+            Ok(std::time::Duration::from_millis(self.0 - earlier.0))
+        } else {
+            Err(std::time::Duration::from_millis(earlier.0 - self.0))
+        }
+    }
+    pub fn elapsed(&self) -> Result<std::time::Duration, std::time::Duration> {
+        Self::now().duration_since(*self)
+    }
+}

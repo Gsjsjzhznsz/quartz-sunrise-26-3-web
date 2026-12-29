@@ -1341,7 +1341,33 @@ fn emit_guest_trait_impl(
             s.push_str("    fn config_dir(&self) -> &std::path::Path { std::path::Path::new(\"/config\") }\n");
         }
         "crate::host::client_input::ClientInputClientHost" => {
-            s.push_str(r##"    fn mod_key_mapping(&self, owner: &str, id: &str) -> Result<crate::ModKeyMappingRef, crate::ModKeyRefusal> {
+            s.push_str(r##"    fn modifiers(&self) -> crate::ClientModifiers {
+        let w = Writer::new();
+        let Ok(__resp) = self.transport.call(2008, w.bytes()) else { return crate::ClientModifiers::new(0); };
+        let mut __r = Reader::new(&__resp);
+        crate::ClientModifiers::new(<u32 as Wire>::take(&mut __r).unwrap_or(0))
+    }
+    fn vanilla_key_mapping(&self, name: &str) -> Result<crate::VanillaKeyMappingRef, crate::MappingError> {
+        let mut w = Writer::new();
+        w.put_str(name);
+        let Ok(__resp) = self.transport.call(2010, w.bytes()) else { return Err(crate::MappingError::Unavailable); };
+        let mut __r = Reader::new(&__resp);
+        match <u8 as Wire>::take(&mut __r) {
+            Ok(0) => {
+                let Ok(__g) = <u64 as Wire>::take(&mut __r) else { return Err(crate::MappingError::Unavailable); };
+                let Ok(__s) = <u64 as Wire>::take(&mut __r) else { return Err(crate::MappingError::Unavailable); };
+                let Some(__nz) = std::num::NonZeroU64::new(__g) else { return Err(crate::MappingError::Unavailable); };
+                Ok(crate::client::key_mapping::vanilla_key_mapping_ref(__nz, __s as usize))
+            }
+            Ok(1) => match <u8 as Wire>::take(&mut __r) {
+                Ok(0) => Err(crate::MappingError::Unknown { key: name.to_owned() }),
+                Ok(1) => Err(crate::MappingError::Stale),
+                _ => Err(crate::MappingError::Unavailable),
+            },
+            _ => Err(crate::MappingError::Unavailable),
+        }
+    }
+    fn mod_key_mapping(&self, owner: &str, id: &str) -> Result<crate::ModKeyMappingRef, crate::ModKeyRefusal> {
         let mut w = Writer::new();
         w.put_str(owner);
         w.put_str(id);
@@ -1367,7 +1393,23 @@ fn emit_guest_trait_impl(
 "##);
         }
         "crate::host::client_input::ClientInputBackend" => {
-            s.push_str(r##"    fn mod_key_mapping_is_down(&self, mapping: crate::ModKeyMappingRef) -> Result<bool, crate::ModKeyRefusal> {
+            s.push_str(r##"    fn vanilla_key_mapping_is_down(&self, mapping: crate::VanillaKeyMappingRef) -> Result<bool, crate::MappingError> {
+        let mut w = Writer::new();
+        let (__g, __s) = crate::client::key_mapping::vanilla_key_mapping_parts(mapping);
+        Wire::put(&__g.get(), &mut w);
+        Wire::put(&(__s as u64), &mut w);
+        let Ok(__resp) = self.transport.call(2011, w.bytes()) else { return Err(crate::MappingError::Unavailable); };
+        let mut __r = Reader::new(&__resp);
+        match <u8 as Wire>::take(&mut __r) {
+            Ok(0) => <bool as Wire>::take(&mut __r).map_err(|_| crate::MappingError::Unavailable),
+            Ok(1) => match <u8 as Wire>::take(&mut __r) {
+                Ok(1) => Err(crate::MappingError::Stale),
+                _ => Err(crate::MappingError::Unavailable),
+            },
+            _ => Err(crate::MappingError::Unavailable),
+        }
+    }
+    fn mod_key_mapping_is_down(&self, mapping: crate::ModKeyMappingRef) -> Result<bool, crate::ModKeyRefusal> {
         let mut w = Writer::new();
         let (__g, __s) = crate::client::key_mapping::mod_key_mapping_parts(mapping);
         Wire::put(&__g.get(), &mut w);
@@ -1417,6 +1459,81 @@ fn emit_guest_trait_impl(
         let mut __r = Reader::new(&__resp);
         match <Option<String> as Wire>::take(&mut __r) {
             Ok(Some(id)) => Some(crate::ScreenId { id }),
+            _ => None,
+        }
+    }
+"##);
+        }
+        "crate::host::recipes::RecipesHost" => {
+            s.push_str(r##"    fn recipes_of_type(&self, kind: &str) -> std::sync::Arc<[crate::Recipe]> {
+        let mut w = Writer::new();
+        w.put_str(kind);
+        let Ok(__resp) = self.transport.call(2009, w.bytes()) else { return std::sync::Arc::from([]); };
+        let mut __r = Reader::new(&__resp);
+        let Ok(__n) = <u32 as Wire>::take(&mut __r) else { return std::sync::Arc::from([]); };
+        let mut __out = Vec::with_capacity((__n as usize).min(4096));
+        for _ in 0..__n {
+            let (Ok(id), Ok(rkind), Ok(group)) = (<String as Wire>::take(&mut __r), <String as Wire>::take(&mut __r), <String as Wire>::take(&mut __r)) else { break; };
+            let Ok(__ing_n) = <u32 as Wire>::take(&mut __r) else { break; };
+            let mut ingredients = Vec::with_capacity((__ing_n as usize).min(64));
+            for _ in 0..__ing_n {
+                let Ok(__on) = <u32 as Wire>::take(&mut __r) else { break; };
+                let mut order = Vec::with_capacity((__on as usize).min(128));
+                for _ in 0..__on {
+                    if let Ok(s) = <String as Wire>::take(&mut __r) { order.push(s); }
+                }
+                let Ok(__in) = <u32 as Wire>::take(&mut __r) else { break; };
+                let mut items = std::collections::HashSet::with_capacity((__in as usize).min(128));
+                for _ in 0..__in {
+                    if let Ok(s) = <String as Wire>::take(&mut __r) { items.insert(s); }
+                }
+                ingredients.push(crate::Ingredient {
+                    items,
+                    order,
+                    custom: None,
+                    children: None,
+                    rule: None,
+                    display: None,
+                });
+            }
+            let Ok(results) = <Vec<crate::ItemStack> as Wire>::take(&mut __r) else { break; };
+            let Ok(cooking_time) = <Option<u32> as Wire>::take(&mut __r) else { break; };
+            let Ok(experience) = <Option<f32> as Wire>::take(&mut __r) else { break; };
+            let Ok(__js) = <String as Wire>::take(&mut __r) else { break; };
+            let json = std::sync::Arc::new(serde_json::from_str(&__js).unwrap_or(serde_json::Value::Null));
+            __out.push(crate::Recipe {
+                id,
+                kind: rkind,
+                group,
+                ingredients,
+                results,
+                cooking_time,
+                experience,
+                rule: None,
+                json,
+            });
+        }
+        std::sync::Arc::from(__out)
+    }
+"##);
+        }
+        "crate::host::client_view::ClientViewClientHost" => {
+            s.push_str(r##"    fn crosshair_target(&self) -> Option<crate::CrosshairTarget> {
+        let w = Writer::new();
+        let Ok(__resp) = self.transport.call(2012, w.bytes()) else { return None; };
+        let mut __r = Reader::new(&__resp);
+        match <u8 as Wire>::take(&mut __r) {
+            Ok(1) => {
+                let pos = <crate::BlockPos as Wire>::take(&mut __r).ok()?;
+                let state = <crate::BlockState as Wire>::take(&mut __r).ok()?;
+                let hit = <crate::BlockHit as Wire>::take(&mut __r).ok()?;
+                Some(crate::CrosshairTarget::Block { pos, state, hit })
+            }
+            Ok(2) => {
+                let entity = <crate::EntityRef as Wire>::take(&mut __r).ok()?;
+                let point = <[f64; 3] as Wire>::take(&mut __r).ok()?;
+                Some(crate::CrosshairTarget::Entity { entity, point })
+            }
             _ => None,
         }
     }
