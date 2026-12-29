@@ -964,7 +964,28 @@ fn emit_guest(areas: &[Area], registrars: &[RegistrarTraitDef], special_ops: &[(
          impl<T: WireV2Transport> crate::ServerHost for WireGuestHost<T> {\n\
              fn backend_mut(&mut self) -> Option<crate::BackendMutRef<'_>> { Some(crate::BackendMutRef::of(self)) }\n\
          }\n\
-         impl<T: WireV2Transport> crate::ClientHost for WireGuestHost<T> {\n\
+         impl<T: WireV2Transport> crate::host::services::Players for WireGuestHost<T> {
+    fn acting_player(&self) -> Option<crate::PlayerRef> {
+        let w = Writer::new();
+        let Ok(__resp) = self.transport.call(2005, w.bytes()) else { return None; };
+        let mut __r = Reader::new(&__resp);
+        <Option<crate::PlayerRef> as Wire>::take(&mut __r).unwrap_or(None)
+    }
+    fn server_players(&self) -> Vec<crate::PlayerRef> {
+        let w = Writer::new();
+        let Ok(__resp) = self.transport.call(2006, w.bytes()) else { return Vec::new(); };
+        let mut __r = Reader::new(&__resp);
+        <Vec<crate::PlayerRef> as Wire>::take(&mut __r).unwrap_or_default()
+    }
+    fn player_by_name(&self, name: &str) -> Option<crate::PlayerRef> {
+        let mut w = Writer::new();
+        w.put_str(name);
+        let Ok(__resp) = self.transport.call(2007, w.bytes()) else { return None; };
+        let mut __r = Reader::new(&__resp);
+        <Option<crate::PlayerRef> as Wire>::take(&mut __r).unwrap_or(None)
+    }
+}
+impl<T: WireV2Transport> crate::ClientHost for WireGuestHost<T> {\n\
              fn client_backend_mut(&mut self) -> Option<crate::ClientBackendMutRef<'_>> { Some(crate::ClientBackendMutRef::of(self)) }\n\
          }\n\n",
     );
@@ -1314,6 +1335,97 @@ fn emit_guest_trait_impl(
             }
             s.push_str("    }\n");
         }
+    }
+    match trait_path {
+        "crate::host::config::ConfigHost" => {
+            s.push_str("    fn config_dir(&self) -> &std::path::Path { std::path::Path::new(\"/config\") }\n");
+        }
+        "crate::host::client_input::ClientInputClientHost" => {
+            s.push_str(r##"    fn mod_key_mapping(&self, owner: &str, id: &str) -> Result<crate::ModKeyMappingRef, crate::ModKeyRefusal> {
+        let mut w = Writer::new();
+        w.put_str(owner);
+        w.put_str(id);
+        let Ok(__resp) = self.transport.call(2001, w.bytes()) else { return Err(crate::ModKeyRefusal::Unavailable); };
+        let mut __r = Reader::new(&__resp);
+        match <u8 as Wire>::take(&mut __r) {
+            Ok(0) => {
+                let Ok(__g) = <u64 as Wire>::take(&mut __r) else { return Err(crate::ModKeyRefusal::Unavailable); };
+                let Ok(__s) = <u64 as Wire>::take(&mut __r) else { return Err(crate::ModKeyRefusal::Unavailable); };
+                let Some(__nz) = std::num::NonZeroU64::new(__g) else { return Err(crate::ModKeyRefusal::Unavailable); };
+                Ok(crate::client::key_mapping::mod_key_mapping_ref(__nz, __s as usize))
+            }
+            Ok(1) => match <u8 as Wire>::take(&mut __r) {
+                Ok(0) => Err(crate::ModKeyRefusal::NotRegistered),
+                Ok(1) => Err(crate::ModKeyRefusal::UnknownKey),
+                Ok(2) => Err(crate::ModKeyRefusal::UnknownModifiers),
+                Ok(4) => Err(crate::ModKeyRefusal::Stale),
+                _ => Err(crate::ModKeyRefusal::Unavailable),
+            },
+            _ => Err(crate::ModKeyRefusal::Unavailable),
+        }
+    }
+"##);
+        }
+        "crate::host::client_input::ClientInputBackend" => {
+            s.push_str(r##"    fn mod_key_mapping_is_down(&self, mapping: crate::ModKeyMappingRef) -> Result<bool, crate::ModKeyRefusal> {
+        let mut w = Writer::new();
+        let (__g, __s) = crate::client::key_mapping::mod_key_mapping_parts(mapping);
+        Wire::put(&__g.get(), &mut w);
+        Wire::put(&(__s as u64), &mut w);
+        let Ok(__resp) = self.transport.call(2002, w.bytes()) else { return Err(crate::ModKeyRefusal::Unavailable); };
+        let mut __r = Reader::new(&__resp);
+        match <u8 as Wire>::take(&mut __r) {
+            Ok(0) => <bool as Wire>::take(&mut __r).map_err(|_| crate::ModKeyRefusal::Unavailable),
+            Ok(1) => match <u8 as Wire>::take(&mut __r) {
+                Ok(0) => Err(crate::ModKeyRefusal::NotRegistered),
+                Ok(1) => Err(crate::ModKeyRefusal::UnknownKey),
+                Ok(2) => Err(crate::ModKeyRefusal::UnknownModifiers),
+                Ok(4) => Err(crate::ModKeyRefusal::Stale),
+                _ => Err(crate::ModKeyRefusal::Unavailable),
+            },
+            _ => Err(crate::ModKeyRefusal::Unavailable),
+        }
+    }
+"##);
+        }
+        "crate::host::client_input::ClientInputClientBackendMut" => {
+            s.push_str(r##"    fn mod_key_mapping_consume_click(&mut self, mapping: crate::ModKeyMappingRef) -> Result<bool, crate::ModKeyRefusal> {
+        let mut w = Writer::new();
+        let (__g, __s) = crate::client::key_mapping::mod_key_mapping_parts(mapping);
+        Wire::put(&__g.get(), &mut w);
+        Wire::put(&(__s as u64), &mut w);
+        let Ok(__resp) = self.transport.call(2003, w.bytes()) else { return Err(crate::ModKeyRefusal::Unavailable); };
+        let mut __r = Reader::new(&__resp);
+        match <u8 as Wire>::take(&mut __r) {
+            Ok(0) => <bool as Wire>::take(&mut __r).map_err(|_| crate::ModKeyRefusal::Unavailable),
+            Ok(1) => match <u8 as Wire>::take(&mut __r) {
+                Ok(0) => Err(crate::ModKeyRefusal::NotRegistered),
+                Ok(1) => Err(crate::ModKeyRefusal::UnknownKey),
+                Ok(2) => Err(crate::ModKeyRefusal::UnknownModifiers),
+                Ok(4) => Err(crate::ModKeyRefusal::Stale),
+                _ => Err(crate::ModKeyRefusal::Unavailable),
+            },
+            _ => Err(crate::ModKeyRefusal::Unavailable),
+        }
+    }
+"##);
+        }
+        "crate::host::screens::ScreensClientHost" => {
+            s.push_str(r##"    fn observed_screen_id(&self) -> Option<crate::ScreenId> {
+        let w = Writer::new();
+        let Ok(__resp) = self.transport.call(2004, w.bytes()) else { return None; };
+        let mut __r = Reader::new(&__resp);
+        match <Option<String> as Wire>::take(&mut __r) {
+            Ok(Some(id)) => Some(crate::ScreenId { id }),
+            _ => None,
+        }
+    }
+"##);
+        }
+        "crate::host::services::ServicesServerHost" => {
+            s.push_str("    fn players(&self) -> &dyn crate::host::services::Players { self }\n");
+        }
+        _ => {}
     }
     s.push_str("}\n\n");
 }

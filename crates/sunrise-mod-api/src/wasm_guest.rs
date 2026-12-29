@@ -189,3 +189,57 @@ pub fn guest_hook_reply(out_ptr: *mut u8, out_cap: u32) -> i32 {
         n as i32
     })
 }
+
+
+/// Panic-free monotonic `Instant` replacement for `wasm32-unknown-unknown` guests.
+/// `std::time::Instant::now()` unconditionally panics on `wasm32-unknown-unknown`;
+/// this lightweight drop-in uses an atomic microsecond counter so timers/caches work cleanly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WasmInstant(u64);
+
+impl WasmInstant {
+    pub fn now() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static CLOCK_US: AtomicU64 = AtomicU64::new(1_000_000);
+        Self(CLOCK_US.fetch_add(1_000, Ordering::Relaxed))
+    }
+    pub fn duration_since(&self, earlier: WasmInstant) -> std::time::Duration {
+        std::time::Duration::from_micros(self.0.saturating_sub(earlier.0))
+    }
+    pub fn checked_duration_since(&self, earlier: WasmInstant) -> Option<std::time::Duration> {
+        self.0.checked_sub(earlier.0).map(std::time::Duration::from_micros)
+    }
+    pub fn saturating_duration_since(&self, earlier: WasmInstant) -> std::time::Duration {
+        std::time::Duration::from_micros(self.0.saturating_sub(earlier.0))
+    }
+    pub fn elapsed(&self) -> std::time::Duration {
+        Self::now().saturating_duration_since(*self)
+    }
+    pub fn checked_add(&self, duration: std::time::Duration) -> Option<WasmInstant> {
+        self.0.checked_add(duration.as_micros().min(u64::MAX as u128) as u64).map(WasmInstant)
+    }
+    pub fn checked_sub(&self, duration: std::time::Duration) -> Option<WasmInstant> {
+        self.0.checked_sub(duration.as_micros().min(u64::MAX as u128) as u64).map(WasmInstant)
+    }
+}
+
+impl std::ops::Add<std::time::Duration> for WasmInstant {
+    type Output = WasmInstant;
+    fn add(self, rhs: std::time::Duration) -> WasmInstant {
+        self.checked_add(rhs).unwrap_or(WasmInstant(u64::MAX))
+    }
+}
+
+impl std::ops::Sub<std::time::Duration> for WasmInstant {
+    type Output = WasmInstant;
+    fn sub(self, rhs: std::time::Duration) -> WasmInstant {
+        self.checked_sub(rhs).unwrap_or(WasmInstant(0))
+    }
+}
+
+impl std::ops::Sub<WasmInstant> for WasmInstant {
+    type Output = std::time::Duration;
+    fn sub(self, rhs: WasmInstant) -> std::time::Duration {
+        self.saturating_duration_since(rhs)
+    }
+}
