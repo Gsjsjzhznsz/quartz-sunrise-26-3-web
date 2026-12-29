@@ -1917,7 +1917,7 @@ async function boot() {
     // 桌面大内存设备并行预拉取 boot.tar.gz，缩短冷启动总耗时；小内存设备按顺序加载以压低峰值内存
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
-    const WASM_GZ_HASH = '3741cf29cbcfddee';
+    const WASM_GZ_HASH = '66e9e03c3ec74eaf';
     const WASM_CDN_TAG = 'wasm-3741cf29cbcfddee-p6';
     const WASM_PARTS = [
       { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '81da97c069cc23c9', size: 4007800 },
