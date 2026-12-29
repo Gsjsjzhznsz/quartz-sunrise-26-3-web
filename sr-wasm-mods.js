@@ -634,6 +634,16 @@ function adaptHorizonV1Payload(targetOp, incomingId, reqBytes) {
   if (targetOp === 554 && incomingId === 588) {
     return prependHostSideZero(reqBytes);
   }
+  // MENU_CLICKED (22) & MENU_CLOSED (23): Sunrise 26.3 prepends `event.menu: String` before
+  // `uuid: u128, window: i32, ...`, whereas Horizon v1 starts directly at `uuid: u128`.
+  if ((targetOp === 22 || targetOp === 23) && len >= 24) {
+    const dv = new DataView(reqBytes.buffer, reqBytes.byteOffset, len);
+    const strLen = dv.getUint32(0, true);
+    const expectedTail = targetOp === 22 ? 32 : 20;
+    if (strLen > 0 && strLen < 128 && 4 + strLen + expectedTail === len) {
+      return reqBytes.subarray(4 + strLen);
+    }
+  }
   // PLAYER_DESTROYED_BLOCK (486): Sunrise v2 BlockState is 6B (u32 block + u16 state),
   // whereas Horizon v1 BlockState is 8B (u32 block + u32 state). Widen state u16 -> u32.
   if (targetOp === 486) {
@@ -709,8 +719,39 @@ function adaptHorizonV1Payload(targetOp, incomingId, reqBytes) {
   return reqBytes;
 }
 
-function adaptHorizonV1Reply(targetOp, reply) {
+function adaptHorizonV1Reply(targetOp, reply, origReqBytes) {
   if (!reply || reply.byteLength === 0) return reply;
+  // MENU_CLICKED (22): Horizon v1 returns the 32B event struct [uuid][win][slot][btn][mode] with
+  // no Flow header. For custom chest display menus (minecraft:generic_9x*), return Flow::Cancel (1)
+  // so Sunrise immediately resyncs the updated menu slots and cursor to the client; for
+  // minecraft:inventory, return Flow::Continue (0) so normal inventory clicks still work.
+  if (targetOp === 22 && reply.byteLength === 32) {
+    let isGenericChest = false;
+    if (origReqBytes && origReqBytes.byteLength >= 24) {
+      const dv = new DataView(origReqBytes.buffer, origReqBytes.byteOffset, origReqBytes.byteLength);
+      const slen = dv.getUint32(0, true);
+      if (slen > 0 && slen < 128 && 4 + slen <= origReqBytes.byteLength) {
+        const menuName = _utf8Dec.decode(origReqBytes.subarray(4, 4 + slen));
+        if (menuName.startsWith('minecraft:generic_9x')) isGenericChest = true;
+      }
+    }
+    return new Uint8Array([isGenericChest ? 1 : 0]);
+  }
+  // ATTACK_ENTITY (31): Horizon v1 returns [Flow: u32][entity: i32][pos: 24B][cancelled: u8] (33B).
+  if (targetOp === 31 && reply.byteLength >= 5) {
+    const dv = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
+    const flow = dv.getUint32(0, true);
+    const cancelled = reply[reply.byteLength - 1];
+    return new Uint8Array([(flow !== 0 || cancelled !== 0) ? 1 : 0]);
+  }
+  // USE_ITEM_ON_BLOCK (592): Horizon v1 returns [Flow: u32][cancel_res: u32][cancelled: u8] (9B).
+  if (targetOp === 592 && reply.byteLength === 9) {
+    const dv = new DataView(reply.buffer, reply.byteOffset, 9);
+    const flow = dv.getUint32(0, true);
+    const out = reply.subarray(4).slice();
+    if (flow !== 0) out[4] = 1;
+    return out;
+  }
   // Horizon v1 Flow-returning screen _pre hooks return [Flow: u32][...fields...][cancelled: u8],
   // whereas Sunrise wasm_bridge.rs expects [cancelled: u8] (1 byte).
   if (targetOp === 570 || targetOp === 61 || targetOp === 62 || targetOp === 73 || targetOp === 74) {
@@ -2426,7 +2467,7 @@ class WasmModManager {
         this._registerTraces.set(inst.id, rec); this._log(`[wasm-mods] ✓ 已录制 ${inst.id} register (${rec.replies.length} ops)`);
         try { this._onRegisterTrace?.(rec); } catch {}
       } else {
-        reply = adaptHorizonV1Reply(targetOp, inst.callHook(targetOp, adaptedBytes));
+        reply = adaptHorizonV1Reply(targetOp, inst.callHook(targetOp, adaptedBytes), reqBytes);
       }
       if (reply !== null) lastReply = reply;
     }
