@@ -49,6 +49,7 @@ mod hook_id {
     pub const MENU_CLOSED: i32 = 23;
     pub const RIGHT_CLICK_BLOCK: i32 = 25;
     pub const ATTACK_ENTITY: i32 = 31;
+    pub const RUN_MOD_COMMAND: i32 = 32;
     pub const PLAYER_TICK_POST: i32 = 41;
     pub const PLAYER_LOGGED_IN: i32 = 51;
     pub const PLAYER_LOGGED_OUT: i32 = 52;
@@ -395,10 +396,13 @@ impl ItemPart for WasmProxyItemPart {
     }
 }
 
-struct WasmProxyMenuPart;
+struct WasmProxyMenuPart {
+    mod_id: Option<&'static str>,
+}
 #[mod_api::sunrise_part]
 impl MenuPart for WasmProxyMenuPart {
     fn menu_clicked(&self, host: &mut dyn ServerHost, event: &mut MenuClickedEvent<'_>) -> Flow {
+        let _m = ModScopeGuard::enter(self.mod_id);
         if !has_hook(hook_id::MENU_CLICKED) {
             return Flow::Continue;
         }
@@ -420,6 +424,7 @@ impl MenuPart for WasmProxyMenuPart {
     }
 
     fn menu_removed(&self, host: &mut dyn ServerHost, event: &mut MenuRemovedEvent<'_>) {
+        let _m = ModScopeGuard::enter(self.mod_id);
         if !has_hook(hook_id::MENU_CLOSED) {
             return;
         }
@@ -863,7 +868,7 @@ fn dispatch_horizon_host(op: i32, req: &[u8]) -> Vec<u8> {
                             (&mut *p).attach_menu_part(
                                 &menu,
                                 leak_kind_str(kind),
-                                Arc::new(WasmProxyMenuPart),
+                                Arc::new(WasmProxyMenuPart { mod_id: None }),
                             );
                         }
                     }
@@ -2747,20 +2752,71 @@ impl mod_api::Hooks for WasmBridgeMod {
         }
         let mut w = Writer::new();
         put_registration_context(&mut w, ctx);
-        let _guard = ScopeGuard::push(ActiveScope::from_registrar(registrar));
-        let _ = self.call_hook_wire(hook_id::REGISTER, &w.into_bytes());
+        {
+            let _guard = ScopeGuard::push(ActiveScope::from_registrar(registrar));
+            let _ = self.call_hook_wire(hook_id::REGISTER, &w.into_bytes());
+        }
+        // Horizon v1 mods (e.g. equivalent.hmod) subscribe to global menu_clicked / menu_closed
+        // without calling attach_menu_part(op=1213). Attach WasmProxyMenuPart to vanilla chest
+        // display menus (minecraft:generic_9x1..9x6) and minecraft:inventory so slot clicks
+        // inside op=110 custom chest menus (e.g. Transmutation Table) actually fire!
+        if self.has_hook(hook_id::MENU_CLICKED) || self.has_hook(hook_id::MENU_CLOSED) {
+            let part = Arc::new(WasmProxyMenuPart { mod_id: self.mod_id });
+            let tag = self.mod_id.unwrap_or("wasm");
+            for (idx, menu) in [
+                "minecraft:generic_9x1",
+                "minecraft:generic_9x2",
+                "minecraft:generic_9x3",
+                "minecraft:generic_9x4",
+                "minecraft:generic_9x5",
+                "minecraft:generic_9x6",
+                "minecraft:inventory",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                registrar.attach_menu_part(
+                    menu,
+                    leak_kind_str(format!("wasm_menu_{tag}_{idx}")),
+                    part.clone(),
+                );
+            }
+        }
     }
 
     fn register_commands(
         &self,
         host: &mut dyn ServerHost,
-        _event: &mut RegisterCommandsEvent<'_>,
+        event: &mut RegisterCommandsEvent<'_>,
     ) {
         if !self.has_hook(hook_id::REGISTER_COMMANDS) {
             return;
         }
-        let _guard = ScopeGuard::push(ActiveScope::from_server_mut(host));
-        let _ = self.call_hook_wire(hook_id::REGISTER_COMMANDS, &[0u8; 4]);
+        let reply = {
+            let _guard = ScopeGuard::push(ActiveScope::from_server_mut(host));
+            self.call_hook_wire(hook_id::REGISTER_COMMANDS, &[0u8; 4])
+        };
+        if let Some(reply) = reply {
+            let mut r = Reader::new(&reply);
+            if let Ok(cmds) = r.take::<Vec<mod_api::Command>>() {
+                let mod_id = self.mod_id;
+                for cmd in cmds {
+                    event.commands.push(cmd.executes(move |host, source, inv| {
+                        let _m = ModScopeGuard::enter(mod_id);
+                        if !has_hook(hook_id::RUN_MOD_COMMAND) {
+                            return Ok(0);
+                        }
+                        let mut w = Writer::new();
+                        w.put(source);
+                        w.put(&inv.literals);
+                        w.put(&0u8); // Option::None result placeholder for Horizon v1
+                        let _guard = ScopeGuard::push(ActiveScope::from_server_mut(host));
+                        let _ = call_hook_wire(hook_id::RUN_MOD_COMMAND, &w.into_bytes());
+                        Ok(1)
+                    }));
+                }
+            }
+        }
     }
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
