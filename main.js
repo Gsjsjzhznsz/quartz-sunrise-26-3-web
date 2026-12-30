@@ -407,6 +407,55 @@ try {
       });
     };
   }
+  // wgpu-30.0.1 webgpu.rs:85 Error::from_js() only checks GPUValidationError & GPUOutOfMemoryError,
+  // panicking ("Unexpected error") whenever Dawn/WebGPU returns a GPUInternalError (e.g. heavy shader packs).
+  // Coerce GPUInternalError -> GPUValidationError so wgpu logs/handles it cleanly instead of panicking w0.
+  if (typeof GPUDevice !== 'undefined' && GPUDevice.prototype) {
+    const coerceGpuErr = (err) => {
+      if (!err) return err;
+      const isVal = typeof GPUValidationError !== 'undefined' && err instanceof GPUValidationError;
+      const isOom = typeof GPUOutOfMemoryError !== 'undefined' && err instanceof GPUOutOfMemoryError;
+      if (isVal || isOom) return err;
+      const msg = (err && err.message) ? String(err.message) : String(err);
+      if (gpuDiag.err.length < 8) gpuDiag.err.push('gpu-internal:' + msg);
+      try {
+        if (typeof GPUValidationError !== 'undefined') {
+          return new GPUValidationError('[GPUInternalError] ' + msg);
+        }
+      } catch {}
+      return null;
+    };
+    if (typeof GPUDevice.prototype.popErrorScope === 'function') {
+      const origPop = GPUDevice.prototype.popErrorScope;
+      GPUDevice.prototype.popErrorScope = function() {
+        return origPop.apply(this, arguments).then(coerceGpuErr);
+      };
+    }
+    const uncapDesc = Object.getOwnPropertyDescriptor(GPUDevice.prototype, 'onuncapturederror');
+    if (uncapDesc && uncapDesc.configurable && uncapDesc.set) {
+      Object.defineProperty(GPUDevice.prototype, 'onuncapturederror', {
+        configurable: true,
+        enumerable: uncapDesc.enumerable,
+        get: uncapDesc.get,
+        set(fn) {
+          if (typeof fn !== 'function') return uncapDesc.set.call(this, fn);
+          return uncapDesc.set.call(this, function(ev) {
+            try {
+              const raw = ev && ev.error;
+              const coerced = coerceGpuErr(raw);
+              if (coerced !== raw) {
+                if (!coerced) return;
+                if (typeof GPUUncapturedErrorEvent !== 'undefined') {
+                  return fn.call(this, new GPUUncapturedErrorEvent('uncapturederror', { error: coerced }));
+                }
+              }
+            } catch {}
+            return fn.call(this, ev);
+          });
+        },
+      });
+    }
+  }
 } catch {}
 
 function gpuDiagSummary() {
