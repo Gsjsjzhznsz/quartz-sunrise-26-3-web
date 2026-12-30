@@ -297,12 +297,31 @@ export class CrashGuardian {
         return;
       }
 
-      // 情况 2：已进入游戏但主线程 RAF 帧循环彻底卡死 ≥ 14 秒
-      if (this._bootPhase === 'ready' && now - this._lastFrameAt >= 14000) {
-        this.reportFatal(new Error(`游戏画面已无响应超过 ${Math.round((now - this._lastFrameAt) / 1000)} 秒`), {
-          source: 'frame-watchdog',
-          nonFatal: true,
-        });
+      // 情况 2：已进入游戏但主线程 RAF 帧循环卡住（光影首次编译期放宽至 60 秒，避免重型光影误判假死）
+      if (this._bootPhase === 'ready') {
+        const stalledMs = now - this._lastFrameAt;
+        if (stalledMs >= 14000) {
+          const tail = (this._getLogText() || '').slice(-8000);
+          const compilingShaders = /shader pack|building its pipelines|CreateRenderPipeline|CompileShaderFXC|Sunrise shaderpack/i.test(tail);
+          const limitMs = compilingShaders ? 60000 : 18000;
+          if (compilingShaders && !this._shaderToastShown && stalledMs < limitMs) {
+            this._shaderToastShown = true;
+            this.showToast(
+              '⏳ 正在编译光影着色器…',
+              '重型光影首次编译可能阻塞画面 20–45 秒，请稍候。',
+              null,
+              false
+            );
+          }
+          if (stalledMs >= limitMs) {
+            this.reportFatal(new Error(`游戏画面已无响应超过 ${Math.round(stalledMs / 1000)} 秒`), {
+              source: 'frame-watchdog',
+              nonFatal: true,
+            });
+          }
+        } else {
+          this._shaderToastShown = false;
+        }
       }
     }, 3000);
   }

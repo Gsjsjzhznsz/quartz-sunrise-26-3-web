@@ -13,7 +13,7 @@ Error.stackTraceLimit = 100;
 import { setSrContext, sr_now, sr_epoch, sr_write, sr_exit, sr_thread_spawn, sr_wasm_mods_count, sr_wasm_mods_notify_hook, sr_wasm_mods_compute_fov, sr_wasm_mods_has_hook, sr_wasm_mods_call_hook, sr_wasm_mods_hook_reply, sr_tcp_connect, sr_tcp_read, sr_tcp_write, sr_tcp_close, sr_lan_open, sr_lan_accept, sr_lan_close, sr_http_request, sr_http_read_more } from './sr-host.js?v=eeea723199fa4a16';
 import { wasmModManager } from './sr-wasm-mods.js?v=650092e679116c22';
 import { createNetSab } from './sr-net-ipc.js?v=13976601f75b26f8';
-import { CrashGuardian } from './crash-guardian.js?v=e585ed49876974c1';
+import { CrashGuardian } from './crash-guardian.js?v=7d5205c8677d0c84';
 import * as glue from './out/sunrise_client.js?v=437885dfb02dd10e';
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
@@ -397,6 +397,15 @@ try {
   if (typeof GPUAdapter !== 'undefined' && GPUAdapter.prototype) {
     const origReqDev = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = function() {
+      try {
+        const info = this && this.info;
+        if (info && !gpuDiag.adapterLogged) {
+          gpuDiag.adapterLogged = true;
+          const desc = [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' / ');
+          const fb = (this.isFallbackAdapter || info.isFallbackAdapter) ? ' [FALLBACK]' : '';
+          gpuDiag.ctx.push(`adapter:${desc || 'unknown'}${fb}`);
+        }
+      } catch {}
       return origReqDev.apply(this, arguments).then((dev) => {
         try {
           dev.addEventListener('uncapturederror', (ev) => {
