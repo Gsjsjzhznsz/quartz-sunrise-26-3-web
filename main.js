@@ -1918,22 +1918,22 @@ async function boot() {
     const prefetchedBootTar = LOW_MEM ? null : fetchBootTar();
     setProgress(8, '加载 WASM 引擎…');
     const WASM_GZ_HASH = '66e9e03c3ec74eaf';
-    const WASM_CDN_TAG = 'wasm-3741cf29cbcfddee-p6';
+    const WASM_CDN_TAG = 'wasm-66e9e03c3ec74eaf-p6';
     const WASM_PARTS = [
-      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '81da97c069cc23c9', size: 4007800 },
-      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: '5afe41afdecadca3', size: 4007800 },
-      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '28b467018cb9e9d6', size: 4007800 },
-      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: '870025eaf76fb36a', size: 4007800 },
-      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: '99f0932d7be13109', size: 4007800 },
-      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '65fa939841f84b7e', size: 4007800 }
+      { path: './out/sunrise_client_bg.wasm.gz.part0', hash: '499582a758518e78', size: 4026325 },
+      { path: './out/sunrise_client_bg.wasm.gz.part1', hash: 'b0def4934e319e0c', size: 4026325 },
+      { path: './out/sunrise_client_bg.wasm.gz.part2', hash: '58ab732355c2dede', size: 4026325 },
+      { path: './out/sunrise_client_bg.wasm.gz.part3', hash: 'f3c26111dc94eeb6', size: 4026325 },
+      { path: './out/sunrise_client_bg.wasm.gz.part4', hash: 'd6fbfd1a12bf477f', size: 4026325 },
+      { path: './out/sunrise_client_bg.wasm.gz.part5', hash: '55070e245366a828', size: 4026323 }
     ];
     // 6×4MB 真·多线程并发分片下载器：
     // 1) 并行 HEAD 测速选出最快的 6 个 CDN 节点，将分片轮询分配到 Top-3 不同 CDN 域名并发拉取；
     // 2) 桌面 6 并发 / 小内存 3 并发；任一分片超时或失败只重试该 4MB 分片并切下一 CDN/直连；
     // 3) 每片独立写入 Cache API（支持断点续传 + 二次秒开），下完一片立刻按序喂入流式编译并释放缓冲。
-    async function fetchWasmGzStream(label = 'WASM 引擎') {
+    async function fetchWasmGzStream(label = 'WASM 引擎', forceDirect = false) {
       const isRemote = location.hostname.endsWith('github.io');
-      if (isRemote && typeof ReadableStream !== 'undefined' && WASM_PARTS.length > 1) {
+      if (!forceDirect && isRemote && typeof ReadableStream !== 'undefined' && WASM_PARTS.length > 1) {
         try {
           const ranked = await rankCdnHosts();
           const totalSize = WASM_PARTS.reduce((a, b) => a + b.size, 0);
@@ -1994,9 +1994,9 @@ async function boot() {
             let lastErr = null;
             for (const cand of candidates) {
               const ac = new AbortController();
-              const timer = setTimeout(() => ac.abort(), cand.isCdn ? 12000 : 25000);
+              const timer = setTimeout(() => ac.abort(), cand.isCdn ? 12000 : 45000);
               try {
-                const r = await fetch(cand.url, { mode: cand.isCdn ? 'cors' : 'same-origin', cache: 'force-cache', signal: ac.signal });
+                const r = await fetch(cand.url, { mode: cand.isCdn ? 'cors' : 'same-origin', cache: cand.isCdn ? 'force-cache' : 'default', signal: ac.signal });
                 if (!r.ok) { clearTimeout(timer); continue; }
                 let buf;
                 if (r.body) {
@@ -2154,8 +2154,13 @@ async function boot() {
         module = null;
         totalBytes = 0;
         // 流已消费，重新从缓存/网络读取一次用于回退编译
-        const retryFetch = await fetchWasmGzStream('WASM 引擎（回退）');
-        wasmResp = retryFetch.resp;
+        try {
+          const retryFetch = await fetchWasmGzStream('WASM 引擎（直连回退）', true);
+          wasmResp = retryFetch.resp;
+        } catch (directErr) {
+          console.warn('[壳] 直连回退失败，尝试无缓存同源拉取:', directErr);
+          wasmResp = await fetch(new URL(`./out/sunrise_client_bg.wasm.gz?v=${WASM_GZ_HASH}`, import.meta.url).href, { cache: 'no-store' });
+        }
       }
     }
     if (!module) {
